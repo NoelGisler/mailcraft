@@ -775,6 +775,20 @@ impl PrintDialog {
                 Ok(None)
             }
             _ => {
+                // Ask where the PDF goes (#32 follow-up): it is saved there and then opened to be
+                // printed from the viewer.
+                if app.services.file_dialog.is_some() {
+                    if app.file_dialog.is_some() {
+                        return Err(tl!("A file dialog is already open.").to_string());
+                    }
+                    let after = crate::files::AfterPick::PrintPdf { pdf: pdf.clone(), cut };
+                    let r = crate::files::ask(app, crate::files::FileDialogRequest::Save { name }, after)?;
+                    // A host that answered at once has said already what came of it.
+                    if r.get("pending").is_none() {
+                        return Ok(Some(app.status_msg.as_ref().map(|(s, _)| s.clone()).unwrap_or_default()));
+                    }
+                    return Ok(Some(tl!("Choose where to save the PDF").to_string()));
+                }
                 if let Some(open_file) = &app.services.open_file {
                     open_file(&name, pdf)?;
                     return Ok(Some(crate::i18n::fmt(tl!("Opened {name} to print"), &[("name", &name)])));
