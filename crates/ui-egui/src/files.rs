@@ -47,6 +47,12 @@ pub(crate) enum AfterPick {
     Tree,
     /// Ask for the picked .pst file's password and place, then import it ([`crate::import_pst`]).
     Pst,
+    /// Write the PDF the Print dialog laid out to the picked path, then open it in the system's
+    /// viewer to be printed from there (a host without printers of its own: Windows).
+    PrintPdf {
+        pdf: std::sync::Arc<Vec<u8>>,
+        cut: bool,
+    },
 }
 
 impl FileDialogRequest {
@@ -288,6 +294,7 @@ pub(crate) fn poll(app: &mut MailApp) -> Option<Result<Value, String>> {
         AfterPick::Open(purpose, asking) => opened_path(app, &purpose, &path, asking),
         AfterPick::Tree => app.run("ui.dialog", json!({"name": "importTree", "path": path})),
         AfterPick::Pst => app.run("ui.dialog", json!({"name": "importPst", "path": path})),
+        AfterPick::PrintPdf { pdf, cut } => save_print(app, &path, &pdf, cut),
         AfterPick::Export { command, mut params } => {
             if let Some(o) = params.as_object_mut() {
                 o.insert("path".into(), json!(path));
@@ -324,6 +331,23 @@ pub(crate) fn poll(app: &mut MailApp) -> Option<Result<Value, String>> {
         app.status(e.clone());
     }
     Some(r)
+}
+
+/// The Print dialog's PDF, written where the owner picked, then opened in the system's viewer to
+/// be printed from there. A viewer that can't be opened leaves the file saved, and says so.
+fn save_print(app: &mut MailApp, path: &str, pdf: &[u8], cut: bool) -> Result<Value, String> {
+    mailcraft_engine::mark::write_from_mail(std::path::Path::new(path), pdf)
+        .map_err(|e| crate::i18n::fmt(tl!("The PDF couldn't be saved ({why})"), &[("why", &e.kind().to_string())]))?;
+    let name = file_name(path);
+    let v = json!({"path": path, "bytes": pdf.len(), "truncated": cut, "maxPages": mailcraft_print::MAX_PAGES});
+    let mut said = saved_said("file.saveAsPdf", &v, &name);
+    if let Some(open_file) = &app.services.open_file
+        && open_file(&name, pdf).is_ok()
+    {
+        said = crate::i18n::fmt(tl!("{saved}. Opened it to print"), &[("saved", &said)]);
+    }
+    app.status(said);
+    Ok(v)
 }
 
 /// The last part of a path: what the window says of a file it wrote or read, never where it is.

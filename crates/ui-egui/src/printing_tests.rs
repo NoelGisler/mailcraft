@@ -448,3 +448,50 @@ fn a_week_s_hours_are_picked_in_the_dialog() {
     assert_eq!(jobs[0].pdf, h.state().session.print_pdf(&request(Some((7, 12)))).unwrap().0);
     assert_ne!(jobs[0].pdf, h.state().session.print_pdf(&request(None)).unwrap().0);
 }
+
+/// A host with file dialogs (the desktop without printers of its own: Windows) asks where the
+/// PDF goes, writes it there and opens it in the viewer to be printed.
+#[test]
+fn without_a_printer_it_asks_where_to_save_the_pdf() {
+    let (mut h, _, opened) = window(false);
+    let dir = std::env::temp_dir().join(format!("mailcraft-print-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("picked.pdf");
+    let asked: Arc<Mutex<Vec<crate::files::FileDialogRequest>>> = Default::default();
+    let seen = asked.clone();
+    let answer = target.to_string_lossy().into_owned();
+    h.state_mut().services.file_dialog = Some(Box::new(move |req| {
+        seen.lock().unwrap().push(req);
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Some(vec![answer.clone()])).unwrap();
+        rx
+    }));
+    h.state_mut().run("file.print", json!({})).unwrap();
+    settle(&mut h);
+    press(&mut h, "printGo");
+    until(&mut h, || !opened.lock().unwrap().is_empty());
+    assert_eq!(*asked.lock().unwrap(), [crate::files::FileDialogRequest::Save { name: "Your October invoice is ready.pdf".into() }]);
+    assert!(std::fs::read(&target).unwrap().starts_with(b"%PDF-"));
+    assert_eq!(*opened.lock().unwrap(), ["picked.pdf"]);
+    assert!(h.state().dialog.is_none());
+    let said = h.state().status_msg.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    assert!(said.contains("picked.pdf"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Cancelling the save dialog writes nothing and opens nothing.
+#[test]
+fn a_cancelled_save_dialog_prints_nothing() {
+    let (mut h, _, opened) = window(false);
+    h.state_mut().services.file_dialog = Some(Box::new(|_| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(None).unwrap();
+        rx
+    }));
+    h.state_mut().run("file.print", json!({})).unwrap();
+    settle(&mut h);
+    press(&mut h, "printGo");
+    h.run_steps(5);
+    assert!(opened.lock().unwrap().is_empty());
+    assert!(h.state().file_dialog.is_none());
+}

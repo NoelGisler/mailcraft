@@ -553,7 +553,7 @@ msgid "A file"
 msgstr ""
 
 #. interface
-#: crates/ui-egui/src/files.rs
+#: crates/ui-egui/src/files.rs crates/ui-egui/src/printing.rs
 msgid "A file dialog is already open."
 msgstr ""
 
@@ -3363,6 +3363,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/account_setup.rs
 msgid "Choose the kind of account"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+msgid "Choose where to save the PDF"
 msgstr ""
 
 #. interface
@@ -16746,6 +16751,11 @@ msgid "The GNOME account is unavailable."
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/files.rs
+msgid "The PDF couldn't be saved ({why})"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/dialogs.rs
 msgid "The UCS Labs name and logo are trademarks of UCS Care Group Limited; see TRADEMARKS.md."
 msgstr ""
@@ -27037,6 +27047,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/lib.rs
 msgid "{said}; {left}{more}"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/files.rs
+msgid "{saved}. Opened it to print"
 msgstr ""
 
 #. interface

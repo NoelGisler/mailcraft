@@ -1,0 +1,1 @@
+- Where the system has no printers MailCraft prints to by itself (Windows), File › Print now asks where to save the PDF, saves it there and opens it in the viewer to print, instead of putting it in a temporary folder ([#32](https://github.com/GITHUB_REPOSITORY/issues/32)).

@@ -18,6 +18,8 @@ const SENDER_WRITERS: &[(&str, &str)] = &[
     ("crates/mcp/src/files.rs", "mark::write_new_from_mail("),
     // `ui.saveWindowMessage`: Save As of a message file opened in a window.
     ("crates/ui-egui/src/windows.rs", "mark::write_from_mail("),
+    // File › Print without printers of the system's own: the PDF, where the owner picked.
+    ("crates/ui-egui/src/files.rs", "mark::write_from_mail("),
     // An attachment written for the program that opens it: read-only, for this user only.
     ("apps/mailcraft/src/opened_files.rs", "mark::mark_from_internet("),
     // A private copy for the optional preview renderer.
