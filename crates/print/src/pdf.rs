@@ -117,6 +117,27 @@ pub(crate) fn write(pages: &[Page], faces: &mut FaceSet, pictures: &Pictures, op
                     content.rect(*x, paper.height - y - h, *w, *h);
                     content.fill_nonzero();
                 }
+                Op::Round { x, y, w, h, r, color } => {
+                    let (cr, cg, cb) = rgb(*color);
+                    content.set_fill_rgb(cr, cg, cb);
+                    // The corners as quarter circles drawn with Bézier curves (k: the handle's
+                    // share of the radius), never more than half the box.
+                    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+                    let k = 0.552_284_8 * r;
+                    let (x0, x1) = (*x, x + w);
+                    let (y0, y1) = (paper.height - y - h, paper.height - y);
+                    content.move_to(x0 + r, y0);
+                    content.line_to(x1 - r, y0);
+                    content.cubic_to(x1 - r + k, y0, x1, y0 + r - k, x1, y0 + r);
+                    content.line_to(x1, y1 - r);
+                    content.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
+                    content.line_to(x0 + r, y1);
+                    content.cubic_to(x0 + r - k, y1, x0, y1 - r + k, x0, y1 - r);
+                    content.line_to(x0, y0 + r);
+                    content.cubic_to(x0, y0 + r - k, x0 + r - k, y0, x0 + r, y0);
+                    content.close_path();
+                    content.fill_nonzero();
+                }
                 Op::Line { x1, y1, x2, y2, width, color, style } => {
                     let (r, g, b) = rgb(*color);
                     content.save_state();

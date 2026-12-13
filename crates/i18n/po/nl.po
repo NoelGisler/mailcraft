@@ -2654,7 +2654,7 @@ msgid "AutoArchive"
 msgstr "AutoArchive"
 
 #. interface
-#: crates/ui-egui/src/account_setup/oauth_settings.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/spelling.rs
+#: crates/ui-egui/src/account_setup/oauth_settings.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/spelling.rs
 #, fuzzy
 msgid "Automatic"
 msgstr "Automatisch"
@@ -5031,6 +5031,12 @@ msgstr "Datum en tijd"
 msgid "Date received"
 msgstr "Ontvangstdatum"
 
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "Dates"
+msgstr "Datums"
+
 #. android, command label, interface, name, ribbon
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs
 msgid "Day"
@@ -7280,7 +7286,7 @@ msgid "Friday"
 msgstr "vrijdag"
 
 #. android, interface, name
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MessageHeader.kt crates/engine/src/session.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/meeting_dialogs/share.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MessageHeader.kt crates/engine/src/session.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/meeting_dialogs/share.rs crates/ui-egui/src/printing.rs
 #, fuzzy
 msgid "From"
 msgstr "Van"
@@ -14741,6 +14747,12 @@ msgstr "Afdrukken"
 #. interface
 #: crates/ui-egui/src/printing.rs
 #, fuzzy
+msgid "Print at most {n} days at a time."
+msgstr "Druk maximaal {n} dagen tegelijk af."
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
 msgid "Print in colour"
 msgstr "In kleur afdrukken"
 
@@ -20443,6 +20455,12 @@ msgid "The key was removed from this computer."
 msgstr "De sleutel is van deze computer verwijderd."
 
 #. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "The last day is before the first."
+msgstr "De laatste dag ligt vóór de eerste."
+
+#. interface
 #: crates/ui-egui/src/favorites_sync.rs
 #, fuzzy
 msgid "The link is on the clipboard: send it to your organisation's administrator"
@@ -23174,7 +23192,7 @@ msgid "Tighter Spacing"
 msgstr "Kleinere afstand"
 
 #. interface
-#: crates/ui-egui/src/forms.rs crates/ui-egui/src/reminder_dialog.rs crates/ui-egui/src/send_later.rs
+#: crates/ui-egui/src/forms.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/reminder_dialog.rs crates/ui-egui/src/send_later.rs
 #, fuzzy
 msgid "Time"
 msgstr "Tijd"
@@ -24223,8 +24241,8 @@ msgstr "wo"
 msgid "Wednesday"
 msgstr "woensdag"
 
-#. android, command label, name, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/ribbon.rs
+#. android, command label, interface, name, ribbon
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/ribbon.rs
 msgid "Week"
 msgstr "Week"
 
@@ -24676,6 +24694,12 @@ msgstr "Schrijven"
 #, fuzzy
 msgid "Write a Note with the Response…"
 msgstr "Een notitie schrijven bij het antwoord…"
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "Write both days as YYYY-MM-DD."
+msgstr "Schrijf beide dagen als JJJJ-MM-DD."
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -28074,6 +28098,11 @@ msgstr "de groepen van een lijst die op categorie is gerangschikt, worden niet s
 #: crates/engine/src/cmd/view.rs
 msgid "the heading \"{group}\" is longer than 254 characters"
 msgstr "de kop \"{group}\" is langer dan 254 tekens"
+
+#. what a command says
+#: crates/engine/src/print_views.rs
+msgid "the hours run from 0 to 24, the first before the last"
+msgstr ""
 
 #. what a command says
 #: crates/model/src/oauth.rs

@@ -2727,7 +2727,7 @@ msgid "AutoArchive"
 msgstr "自動アーカイブ"
 
 #. interface
-#: crates/ui-egui/src/account_setup/oauth_settings.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/spelling.rs
+#: crates/ui-egui/src/account_setup/oauth_settings.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/spelling.rs
 #, fuzzy
 msgid "Automatic"
 msgstr "自動"
@@ -5180,6 +5180,12 @@ msgstr "日付と時刻"
 msgid "Date received"
 msgstr "受信日時"
 
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "Dates"
+msgstr "期間"
+
 #. android, command label, interface, name, ribbon
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -7521,7 +7527,7 @@ msgid "Friday"
 msgstr "金曜日"
 
 #. android, interface, name
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MessageHeader.kt crates/engine/src/session.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/meeting_dialogs/share.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MessageHeader.kt crates/engine/src/session.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/meeting_dialogs/share.rs crates/ui-egui/src/printing.rs
 #, fuzzy
 msgid "From"
 msgstr "差出人"
@@ -15155,6 +15161,12 @@ msgstr "印刷"
 #. interface
 #: crates/ui-egui/src/printing.rs
 #, fuzzy
+msgid "Print at most {n} days at a time."
+msgstr "一度に印刷できるのは {n} 日までです。"
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
 msgid "Print in colour"
 msgstr "カラーで印刷"
 
@@ -21008,6 +21020,12 @@ msgid "The key was removed from this computer."
 msgstr "鍵をこのコンピューターから削除しました。"
 
 #. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "The last day is before the first."
+msgstr "最終日が開始日より前です。"
+
+#. interface
 #: crates/ui-egui/src/favorites_sync.rs
 #, fuzzy
 msgid "The link is on the clipboard: send it to your organisation's administrator"
@@ -23730,7 +23748,7 @@ msgid "Tighter Spacing"
 msgstr "間隔を狭く"
 
 #. interface
-#: crates/ui-egui/src/forms.rs crates/ui-egui/src/reminder_dialog.rs crates/ui-egui/src/send_later.rs
+#: crates/ui-egui/src/forms.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/reminder_dialog.rs crates/ui-egui/src/send_later.rs
 #, fuzzy
 msgid "Time"
 msgstr "時刻"
@@ -24797,8 +24815,8 @@ msgstr "水"
 msgid "Wednesday"
 msgstr "水曜日"
 
-#. android, command label, name, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/ribbon.rs
+#. android, command label, interface, name, ribbon
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
 msgid "Week"
 msgstr "週"
@@ -25262,6 +25280,12 @@ msgstr "作成"
 #, fuzzy
 msgid "Write a Note with the Response…"
 msgstr "返答にメモを添える…"
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "Write both days as YYYY-MM-DD."
+msgstr "両方の日付を YYYY-MM-DD の形式で入力してください。"
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -28668,6 +28692,11 @@ msgstr "分類項目で並べたリストのグループは折りたためませ
 #, fuzzy
 msgid "the heading \"{group}\" is longer than 254 characters"
 msgstr "見出し「{group}」が 254 文字を超えています"
+
+#. what a command says
+#: crates/engine/src/print_views.rs
+msgid "the hours run from 0 to 24, the first before the last"
+msgstr ""
 
 #. what a command says
 #: crates/model/src/oauth.rs
