@@ -321,7 +321,12 @@ impl Session {
 
     /// The options a print of `docs` is laid out with.
     pub fn print_options(&self, docs: &[Doc], request: &Request) -> Options {
-        let title = docs.first().map(|d| d.title.clone()).unwrap_or_default();
+        // The calendar's document is called the calendar: a week's heading names only its first
+        // page, and the days can still change in the Print dialog.
+        let title = match request.what {
+            What::Calendar { .. } => request.labels.calendar.clone(),
+            _ => docs.first().map(|d| d.title.clone()).unwrap_or_default(),
+        };
         Options { paper: request.paper.unwrap_or_else(|| self.print_paper()), title, page_label: request.labels.page.clone() }
     }
 
