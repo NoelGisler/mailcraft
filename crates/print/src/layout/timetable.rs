@@ -233,9 +233,9 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
             .filter_map(|item| {
                 let start = item.start.clamp(first_minute, last_minute);
                 let end = item.end.min(DAY_MINUTES).clamp(first_minute, last_minute);
-                // Out of the hours shown: the caller shows every hour that has one, so this is
-                // only an appointment of no length at the very end.
-                (start < last_minute).then_some((start, end.max(start), item))
+                // Out of the hours shown (they can be chosen): left out. One partly in them is
+                // cut to them.
+                (start < last_minute && item.end.min(DAY_MINUTES) > first_minute).then_some((start, end.max(start), item))
             })
             .collect();
         items.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));

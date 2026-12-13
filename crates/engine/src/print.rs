@@ -146,6 +146,9 @@ pub struct Request {
     /// fetched to print (`docs/mail-privacy-rules.md`).
     pub web_pictures: HashMap<String, Arc<Vec<u8>>>,
     pub pictures_shown: Vec<Id>,
+    /// The hours a week's timetable shows, from the start of the first to the start of the
+    /// second (0–24); `None` for Auto: 08:00 to 18:00, earlier or later where an appointment is.
+    pub hours: Option<(u8, u8)>,
 }
 
 impl Session {
@@ -226,7 +229,7 @@ impl Session {
             What::Calendar { from, to, style } => {
                 let (from, to) = self.print_calendar_days(from, to);
                 let style = style.unwrap_or_else(|| crate::print_views::CalendarStyle::of_view(self.view.calendar));
-                let doc = self.print_calendar(from, to, style, &request.labels)?;
+                let doc = self.print_calendar_in(from, to, style, request.hours, &request.labels)?;
                 if doc.weeks.is_empty() {
                     return Ok(vec![doc]);
                 }

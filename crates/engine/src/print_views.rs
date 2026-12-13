@@ -22,6 +22,10 @@ pub const MAX_ITEMS: usize = 5000;
 const MAX_IN_A_DAY: usize = 8;
 /// The most appointments written in one print, day by day or in a month; the days after say only how many.
 const MAX_AGENDA: usize = 5000;
+/// Where Auto's hours of a week's timetable start at the latest and end at the earliest, in
+/// minutes: 08:00 and 18:00.
+const AUTO_FIRST: i64 = 8 * 60;
+const AUTO_LAST: i64 = 18 * 60;
 /// The most e-mail addresses, phones, addresses or web sites of one contact that are printed.
 const MAX_LINES: usize = 50;
 /// The most characters of a title, a place or a contact's field that are printed, and of notes.
@@ -115,6 +119,17 @@ fn spaced(mut b: Block, space: u8) -> Block {
 impl Session {
     /// The calendar's days `from`–`to` as a document.
     pub fn print_calendar(&self, from: Date, to: Date, style: CalendarStyle, labels: &Labels) -> Result<Doc, CmdError> {
+        self.print_calendar_in(from, to, style, None, labels)
+    }
+
+    /// [`Session::print_calendar`], a week's timetable showing `hours` (from the start of the
+    /// first to the start of the second), or Auto with none.
+    pub fn print_calendar_in(&self, from: Date, to: Date, style: CalendarStyle, hours: Option<(u8, u8)>, labels: &Labels) -> Result<Doc, CmdError> {
+        if let Some((first, last)) = hours
+            && (first >= last || last > 24)
+        {
+            return Err(fail("the hours run from 0 to 24, the first before the last"));
+        }
         if to < from {
             return Err(fail("the end is before the start"));
         }
@@ -138,7 +153,7 @@ impl Session {
         let mut blocks = Vec::new();
         let mut weeks = Vec::new();
         match style {
-            CalendarStyle::Week => weeks = self.print_weeks(from, to, &occurrences, labels),
+            CalendarStyle::Week => weeks = self.print_weeks(from, to, &occurrences, hours, labels),
             CalendarStyle::Agenda => {
                 let mut first = true;
                 let mut written = 0usize;
@@ -246,7 +261,7 @@ impl Session {
 
     /// The weeks `from`–`to` touches as timetables: each week's days that are in the range, the
     /// working hours and every hour an appointment of theirs takes, and their appointments.
-    fn print_weeks(&self, from: Date, to: Date, occurrences: &[mailcraft_model::Occurrence], labels: &Labels) -> Vec<Week> {
+    fn print_weeks(&self, from: Date, to: Date, occurrences: &[mailcraft_model::Occurrence], fixed: Option<(u8, u8)>, labels: &Labels) -> Vec<Week> {
         let lang = self.dated();
         let hours = crate::cmd::calendar_settings::work_hours(self);
         let mut weeks = Vec::new();
@@ -270,18 +285,20 @@ impl Session {
                 days.push(self.print_week_day(day, occurrences, &hours.days, &mut legend));
             }
             let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
-            // The working hours, widened to every hour that has an appointment in it.
-            let mut lo = hours.start.clamp(0, 23 * 60);
-            let mut hi = hours.end.clamp(0, 24 * 60);
-            if hi <= lo {
-                (lo, hi) = (8 * 60, 18 * 60);
-            }
-            for item in days.iter().flat_map(|d| &d.items) {
-                lo = lo.min(i64::from(item.start));
-                hi = hi.max(i64::from(item.end));
-            }
-            let first_hour = (lo / 60).clamp(0, 23) as u8;
-            let last_hour = ((hi + 59) / 60).clamp(i64::from(first_hour) + 1, 24) as u8;
+            // The hours asked for; else Auto: 08:00 to 18:00, widened to every hour that has an
+            // appointment in it.
+            let (first_hour, last_hour) = match fixed {
+                Some((first, last)) => (first.min(23), last.clamp(first.min(23) + 1, 24)),
+                None => {
+                    let (mut lo, mut hi) = (AUTO_FIRST, AUTO_LAST);
+                    for item in days.iter().flat_map(|d| &d.items) {
+                        lo = lo.min(i64::from(item.start));
+                        hi = hi.max(i64::from(item.end));
+                    }
+                    let first = (lo / 60).clamp(0, 23) as u8;
+                    (first, ((hi + 59) / 60).clamp(i64::from(first) + 1, 24) as u8)
+                }
+            };
             let hour_labels = (first_hour..last_hour).map(|h| date::time(&lang, h, 0, self.prefs.twelve_hour)).collect();
             let dates = if a == b {
                 date::long(&lang, day_of(a))

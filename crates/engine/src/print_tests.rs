@@ -687,3 +687,45 @@ fn the_week_view_prints_timetables_by_default() {
     let docs = s.print_docs(&Request { what: crate::print::What::Calendar { from: None, to: None, style: None }, ..Request::default() }).unwrap();
     assert!(docs[0].weeks.is_empty());
 }
+
+#[test]
+fn a_week_s_hours_are_auto_or_those_chosen() {
+    use crate::print_views::CalendarStyle;
+    let mut s = sample();
+    s.prefs.week_start = mailcraft_time::Weekday::Mon;
+    let week = |s: &Session, hours: Option<(u8, u8)>| {
+        let request = Request { hours, ..calendar("2026-10-12", "2026-10-18", CalendarStyle::Week) };
+        s.print_docs(&request).unwrap().remove(0).weeks.remove(0)
+    };
+    // Auto: never later than 08:00 nor earlier than 18:00, wider where an appointment is.
+    let auto = week(&s, None);
+    assert_eq!((auto.first_hour, auto.last_hour), (8, 18));
+    s.run("calendar.new", &json!({"title": "Early run", "start": "2026-10-13T06:30", "end": "2026-10-13T07:15"})).unwrap();
+    s.run("calendar.new", &json!({"title": "Late call", "start": "2026-10-14T19:00", "end": "2026-10-14T20:30"})).unwrap();
+    let auto = week(&s, None);
+    assert_eq!((auto.first_hour, auto.last_hour), (6, 21));
+    assert_eq!(auto.hour_labels.len(), 15);
+    // Chosen: exactly those hours, what is outside them left out of the drawing.
+    let fixed = week(&s, Some((7, 12)));
+    assert_eq!((fixed.first_hour, fixed.last_hour, fixed.hour_labels.len()), (7, 12, 5));
+    let r = s.run(
+        "file.saveAsPdf",
+        &json!({"what": "calendar", "from": "2026-10-12", "to": "2026-10-18", "style": "week", "hours": {"from": 7, "to": 12}}),
+    );
+    assert!(r.is_ok(), "{r:?}");
+    let text = page_text(&s, &Request { hours: Some((7, 12)), ..calendar("2026-10-12", "2026-10-18", CalendarStyle::Week) });
+    assert!(text.contains("Early run") && text.contains("Budget sync") && !text.contains("Late call") && !text.contains("Q4 roadmap"), "{text}");
+    for bad in [json!({"from": 12, "to": 7}), json!({"from": 0, "to": 25}), json!("sometimes"), json!({"from": 7})] {
+        assert!(s.run("file.saveAsPdf", &json!({"what": "calendar", "style": "week", "hours": bad})).is_err(), "{bad}");
+    }
+    assert!(
+        s.print_calendar_in(
+            mailcraft_time::Date::parse_iso("2026-10-12").unwrap(),
+            mailcraft_time::Date::parse_iso("2026-10-18").unwrap(),
+            CalendarStyle::Week,
+            Some((9, 9)),
+            &Labels::default()
+        )
+        .is_err()
+    );
+}

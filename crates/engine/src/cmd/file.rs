@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("file.exportMessage", "Save Message As", "File › Save As", export_message).pure().params(r#"{"id"?: number, "path"?: string} — one message as .eml"#),
         CommandSpec::new("file.print", "Print", "File › Print", print).pure().key("Mod+P").params(
-            r#"{"what"?: "messages" | "calendar" | "contacts" | "tasks" (default the module in view; with `id` or `ids` and no `what`, messages whatever is in view), "ids"?: [number] (messages, default the selected, at most 100; contacts or tasks, default what the list shows), "from"?, "to"?: "YYYY-MM-DD" (calendar, default the days in view), "style"?: "month" | "week" | "agenda" (calendar; default month grids for the Month view, week timetables for the Week and Work Week views, else agenda), "path"?: string, "paper"?: "a4" | "letter" (default the region's), "labels"?: {"from"?, "page"? (with {n} and {m}), …: the words of the print}} — laid out for printing, as a PDF written to `path` (without one, answered as base64 `data`), with {"pages", "messages"} (and `"truncated": true`, `"maxPages"` when the print stopped at the most pages with the rest left out). The window shows the Print dialog and prints on the printer the owner picks"#,
+            r#"{"what"?: "messages" | "calendar" | "contacts" | "tasks" (default the module in view; with `id` or `ids` and no `what`, messages whatever is in view), "ids"?: [number] (messages, default the selected, at most 100; contacts or tasks, default what the list shows), "from"?, "to"?: "YYYY-MM-DD" (calendar, default the days in view), "style"?: "month" | "week" | "agenda" (calendar; default month grids for the Month view, week timetables for the Week and Work Week views, else agenda), "hours"?: "auto" | {"from": 0-23, "to": 1-24} (a week timetable's hours; auto, the default: 08:00 to 18:00, earlier or later where an appointment is), "path"?: string, "paper"?: "a4" | "letter" (default the region's), "labels"?: {"from"?, "page"? (with {n} and {m}), …: the words of the print}} — laid out for printing, as a PDF written to `path` (without one, answered as base64 `data`), with {"pages", "messages"} (and `"truncated": true`, `"maxPages"` when the print stopped at the most pages with the rest left out). The window shows the Print dialog and prints on the printer the owner picks"#,
         ),
         CommandSpec::new("file.saveAsPdf", "Save as PDF", "File › Save As", save_as_pdf).pure().params(
             r#"{"what"?, "ids"?, "from"?, "to"?, "style"?, "path"?, "paper"?, "labels"? as file.print} — what the module in view prints, as .pdf"#,
@@ -445,7 +445,18 @@ pub fn print_request(s: &Session, v: &Value) -> Result<crate::print::Request, cr
         }
         other => other,
     };
-    Ok(crate::print::Request { what, ids, labels: crate::print::Labels::from_params(v.get("labels")), paper, ..Default::default() })
+    let hours = match v.get("hours") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(auto)) if auto == "auto" => None,
+        Some(h) => {
+            let hour = |key: &str| h.get(key).and_then(Value::as_u64).filter(|n| *n <= 24).map(|n| n as u8);
+            match (hour("from"), hour("to")) {
+                (Some(from), Some(to)) if from < to => Some((from, to)),
+                _ => return Err(bad("`hours` is \"auto\" or {\"from\": 0–23, \"to\": 1–24}, the first before the last")),
+            }
+        }
+    };
+    Ok(crate::print::Request { what, ids, labels: crate::print::Labels::from_params(v.get("labels")), paper, hours, ..Default::default() })
 }
 
 /// The contacts or tasks (`kind`) `id` or `ids` names; none for what the list shows.

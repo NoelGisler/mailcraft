@@ -421,3 +421,30 @@ fn the_days_typed_in_the_dialog_are_the_days_printed() {
     };
     assert_eq!(jobs[0].pdf, h.state().session.print_pdf(&request).unwrap().0, "the two weeks typed, not the week in view");
 }
+
+#[test]
+fn a_week_s_hours_are_picked_in_the_dialog() {
+    use mailcraft_engine::print::{Request, What};
+    use mailcraft_engine::print_views::CalendarStyle;
+    let (mut h, jobs, _) = window(true);
+    h.state_mut().run("file.print", json!({"what": "calendar", "from": "2026-10-12", "to": "2026-10-18", "style": "week"})).unwrap();
+    settle(&mut h);
+    assert!(h.state().hit.rect_in(0, "printHoursAuto", 0).is_some(), "a week asks for its hours");
+    if let Some(crate::dialogs::Dialog::Print(d)) = &mut h.state_mut().dialog {
+        d.set_hours(Some((7, 12)));
+    }
+    settle(&mut h);
+    press(&mut h, "printGo");
+    settle(&mut h);
+    let jobs = jobs.lock().unwrap();
+    assert_eq!(jobs.len(), 1);
+    let day = |s: &str| mailcraft_time::Date::parse_iso(s);
+    let request = |hours| Request {
+        what: What::Calendar { from: day("2026-10-12"), to: day("2026-10-18"), style: Some(CalendarStyle::Week) },
+        labels: crate::printing::labels(),
+        hours,
+        ..Request::default()
+    };
+    assert_eq!(jobs[0].pdf, h.state().session.print_pdf(&request(Some((7, 12)))).unwrap().0);
+    assert_ne!(jobs[0].pdf, h.state().session.print_pdf(&request(None)).unwrap().0);
+}

@@ -251,6 +251,8 @@ pub struct PrintDialog {
     span: Option<(String, String)>,
     /// Why the days typed can't be printed; empty when they can.
     pub(crate) span_error: String,
+    /// A week timetable's hours as chosen: `None` for Auto.
+    hours: Option<(u8, u8)>,
     /// The first date field takes the keyboard (never: the dialog opens on its Print button).
     focus: bool,
     ids: Vec<Id>,
@@ -336,6 +338,7 @@ impl PrintDialog {
             _ => None,
         };
         let ids = request.ids.clone();
+        let hours = request.hours;
         // What it prints is named, checked and its bodies read here; the pictures kept on disk
         // and the fonts are read on a thread of their own, and the dialog opens at once.
         let prepared = app.session.print_prepare(&styled(&request, style)).ok()?;
@@ -356,6 +359,7 @@ impl PrintDialog {
             style,
             span,
             span_error: String::new(),
+            hours,
             focus: false,
             ids,
             reads,
@@ -434,6 +438,17 @@ impl PrintDialog {
                 self.reads = Default::default();
                 self.laid = Default::default();
             }
+        }
+    }
+
+    /// A week timetable's hours, `None` for Auto: the pages are read and laid out again.
+    pub fn set_hours(&mut self, hours: Option<(u8, u8)>) {
+        let hours = hours.filter(|(first, last)| first < last && *last <= 24);
+        self.hours = hours;
+        if self.request.hours != hours {
+            self.request.hours = hours;
+            self.reads = Default::default();
+            self.laid = Default::default();
         }
     }
 
@@ -611,6 +626,42 @@ impl PrintDialog {
             }
             if span_changed {
                 self.take_span();
+            }
+            if self.style == Some(CalendarStyle::Week) {
+                ui.label(tl!("Time"));
+                let before = self.hours;
+                ui.horizontal(|ui| {
+                    let mut auto = self.hours.is_none();
+                    let a = ui.radio_value(&mut auto, true, tl!("Automatic"));
+                    app.hit.add("printHoursAuto", 0, a.rect);
+                    let f = ui.radio_value(&mut auto, false, tl!("From"));
+                    app.hit.add("printHoursFixed", 0, f.rect);
+                    // Picking From starts at the hours Auto starts from.
+                    let (mut first, mut last) = self.hours.unwrap_or((8, 18));
+                    ui.add_enabled_ui(!auto, |ui| {
+                        let clock = |h: u8| format!("{h:02}:00");
+                        egui::ComboBox::from_id_salt("printHoursFrom").width(64.0).selected_text(clock(first)).show_ui(ui, |ui| {
+                            for h in 0..24u8 {
+                                ui.selectable_value(&mut first, h, clock(h));
+                            }
+                        });
+                        ui.label("–");
+                        egui::ComboBox::from_id_salt("printHoursTo").width(64.0).selected_text(clock(last)).show_ui(ui, |ui| {
+                            for h in 1..=24u8 {
+                                ui.selectable_value(&mut last, h, clock(h));
+                            }
+                        });
+                    });
+                    // The last hour after the first, whichever was moved.
+                    if last <= first {
+                        if Some(first) != before.map(|b| b.0) { last = (first + 1).min(24) } else { first = last.saturating_sub(1) }
+                    }
+                    self.hours = (!auto).then_some((first, last));
+                });
+                ui.end_row();
+                if self.hours != before {
+                    self.set_hours(self.hours);
+                }
             }
             ui.label(tl!("Paper"));
             ui.horizontal(|ui| {
