@@ -1,0 +1,285 @@
+// SPDX-FileCopyrightText: MailCraft contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! A week drawn as a timetable (#32): a row of day names, a band of what lasts all day, and a
+//! grid of hours under them, each appointment a block from its start to its end. Appointments
+//! that overlap share their day's column side by side. The whole week is one slab: it fills the
+//! room it is given and is never cut across pages.
+
+use mailcraft_html::{LineStyle, Rgb, Span};
+
+use super::{Ctx, MUTED, Op, Para, Slab, TEXT, TextLine, paragraph, text_line};
+use crate::font::Style;
+use crate::week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_WEEK_DAYS, Week, WeekItem};
+
+const HEAD: Rgb = Rgb(0xe9, 0xed, 0xf3);
+const SHADE: Rgb = Rgb(0xf4, 0xf4, 0xf4);
+const GRID: Rgb = Rgb(0xc8, 0xc8, 0xc8);
+const HALF: Rgb = Rgb(0xe2, 0xe2, 0xe2);
+const WHITE: Rgb = Rgb(0xff, 0xff, 0xff);
+/// Rows of the all-day band, at most; past them a day says how many more it has.
+const MAX_ALL_DAY_ROWS: usize = 4;
+/// The most characters of a label drawn: more never fits a column.
+const MAX_CHARS: usize = 300;
+/// Text sizes, in points.
+const SMALL: f32 = 7.0;
+const TITLE: f32 = 7.5;
+/// The least height of an appointment's block: one line of text.
+const LEAST_BLOCK: f32 = 10.0;
+
+/// `c` mixed with white, `keep` of it left: a block's fill, light enough to write on.
+fn tint(c: Rgb, keep: f32) -> Rgb {
+    let mix = |v: u8| (255.0 - (255.0 - f32::from(v)) * keep).round().clamp(0.0, 255.0) as u8;
+    Rgb(mix(c.0), mix(c.1), mix(c.2))
+}
+
+/// `text` on one line: control characters as spaces, at most [`MAX_CHARS`].
+fn one_line(text: &str) -> String {
+    text.trim().chars().take(MAX_CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// `text` on one line no wider than `width`, cut short with `…` when it is wider; nothing when
+/// not even that fits.
+fn fitted(ctx: &mut Ctx, text: &str, style: Style, size: f32, color: Rgb, width: f32) -> TextLine {
+    let text = one_line(text);
+    let whole = text_line(ctx.faces, &[Span::plain(text.as_str())], style, size, color);
+    if whole.width <= width {
+        return whole;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let cut = |n: usize| -> String {
+        let mut t: String = chars.iter().take(n).collect();
+        t.truncate(t.trim_end().len());
+        t.push('…');
+        t
+    };
+    // The most characters that fit with the ellipsis: halved, a dozen measures at most.
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if text_line(ctx.faces, &[Span::plain(cut(mid))], style, size, color).width <= width {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let line = text_line(ctx.faces, &[Span::plain(cut(lo))], style, size, color);
+    if line.width <= width { line } else { TextLine::default() }
+}
+
+/// For appointments sorted by start (`start`, `end` in minutes), the lane each takes and how many
+/// lanes its group of overlapping ones has: those that overlap stand side by side.
+pub(crate) fn lanes(items: &[(u16, u16)]) -> Vec<(usize, usize)> {
+    let mut out = vec![(0usize, 1usize); items.len()];
+    let mut group_start = 0usize;
+    let mut group_end = 0u16;
+    let mut lane_ends: Vec<u16> = Vec::new();
+    let close = |out: &mut Vec<(usize, usize)>, from: usize, to: usize, count: usize| {
+        for slot in out.iter_mut().take(to).skip(from) {
+            slot.1 = count.max(1);
+        }
+    };
+    for (k, &(start, end)) in items.iter().enumerate() {
+        if !lane_ends.is_empty() && start >= group_end {
+            close(&mut out, group_start, k, lane_ends.len());
+            group_start = k;
+            lane_ends.clear();
+        }
+        let lane = match lane_ends.iter().position(|&e| e <= start) {
+            Some(lane) => {
+                if let Some(e) = lane_ends.get_mut(lane) {
+                    *e = end;
+                }
+                lane
+            }
+            None => {
+                lane_ends.push(end);
+                lane_ends.len() - 1
+            }
+        };
+        if let Some(slot) = out.get_mut(k) {
+            slot.0 = lane;
+        }
+        group_end = if group_start == k { end } else { group_end.max(end) };
+    }
+    close(&mut out, group_start, items.len(), lane_ends.len());
+    out
+}
+
+/// `week` as one slab `width` wide and `height` high.
+pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab {
+    let mut ops = Vec::new();
+    let days: Vec<_> = week.days.iter().take(MAX_WEEK_DAYS).collect();
+    let first = week.first_hour.min(23);
+    let last = week.last_hour.clamp(first + 1, 24);
+    let hours = usize::from(last - first);
+    let mut y = 0.0;
+    if !week.heading.trim().is_empty() {
+        let line = fitted(ctx, &week.heading, Style::Bold, 11.0, TEXT, width);
+        ops.extend(line.ops(0.0, 11.0));
+        y = 20.0;
+    }
+    let gutter = week
+        .hour_labels
+        .iter()
+        .take(hours)
+        .map(|l| text_line(ctx.faces, &[Span::plain(one_line(l))], Style::Regular, SMALL, MUTED).width)
+        .fold(0.0, f32::max)
+        .min(width / 6.0)
+        + 8.0;
+    let columns = days.len().max(1) as f32;
+    let col = ((width - gutter) / columns).max(1.0);
+    let x_of = |i: usize| gutter + col * i as f32;
+    let top = y;
+
+    // The day names.
+    let head = 18.0;
+    for (i, d) in days.iter().enumerate() {
+        ops.push(Op::Rect { x: x_of(i), y, w: col, h: head, color: if d.shaded { SHADE } else { HEAD } });
+        let line = fitted(ctx, &d.label, Style::Bold, 8.5, TEXT, col - 6.0);
+        ops.extend(line.ops(x_of(i) + ((col - line.width) / 2.0).max(3.0), y + 12.0));
+    }
+    y += head;
+
+    // What lasts all day.
+    let rows = days.iter().map(|d| d.all_day.len()).max().unwrap_or(0).min(MAX_ALL_DAY_ROWS);
+    if rows > 0 {
+        let row = 11.0;
+        let band = row * rows as f32 + 2.0;
+        for (i, d) in days.iter().enumerate() {
+            if d.shaded {
+                ops.push(Op::Rect { x: x_of(i), y, w: col, h: band, color: SHADE });
+            }
+            let room = if d.all_day.len() > MAX_ALL_DAY_ROWS { MAX_ALL_DAY_ROWS - 1 } else { MAX_ALL_DAY_ROWS };
+            for (r, item) in d.all_day.iter().take(room).enumerate() {
+                let at = y + 1.0 + row * r as f32;
+                ops.push(Op::Rect { x: x_of(i) + 1.0, y: at, w: (col - 2.0).max(0.5), h: row - 1.0, color: tint(item.color, 0.3) });
+                ops.push(Op::Rect { x: x_of(i) + 1.0, y: at, w: 2.0_f32.min(col), h: row - 1.0, color: item.color });
+                let line = fitted(ctx, &item.title, Style::Regular, SMALL, TEXT, col - 8.0);
+                ops.extend(line.ops(x_of(i) + 5.0, at + 7.6));
+            }
+            let more = d.all_day.len().saturating_sub(room);
+            if more > 0 {
+                let line = fitted(ctx, &format!("+{more}"), Style::Regular, SMALL, MUTED, col - 8.0);
+                ops.extend(line.ops(x_of(i) + 5.0, y + 1.0 + row * room as f32 + 7.6));
+            }
+        }
+        y += band;
+        ops.push(Op::Line { x1: gutter, y1: y, x2: width, y2: y, width: 0.75, color: GRID, style: LineStyle::Solid });
+    }
+
+    // The hours.
+    let grid_top = y;
+    let grid_height = (height - y).max(24.0);
+    let per_hour = grid_height / hours as f32;
+    let per_minute = per_hour / 60.0;
+    let first_minute = u16::from(first) * 60;
+    let last_minute = u16::from(last) * 60;
+    for (i, d) in days.iter().enumerate() {
+        if d.shaded {
+            ops.push(Op::Rect { x: x_of(i), y: grid_top, w: col, h: grid_height, color: SHADE });
+        }
+    }
+    for h in 0..=hours {
+        let at = grid_top + per_hour * h as f32;
+        ops.push(Op::Line { x1: gutter - 3.0, y1: at, x2: width, y2: at, width: 0.5, color: GRID, style: LineStyle::Solid });
+        if h == hours {
+            break;
+        }
+        if per_hour >= 20.0 {
+            let half = at + per_hour / 2.0;
+            ops.push(Op::Line { x1: gutter, y1: half, x2: width, y2: half, width: 0.4, color: HALF, style: LineStyle::Dotted });
+        }
+        if let Some(label) = week.hour_labels.get(h) {
+            let line = text_line(ctx.faces, &[Span::plain(one_line(label))], Style::Regular, SMALL, MUTED);
+            ops.extend(line.ops((gutter - 5.0 - line.width).max(0.0), at + SMALL + 1.5));
+        }
+    }
+    let bottom = grid_top + grid_height;
+    for i in 0..=days.len() {
+        let x = x_of(i);
+        ops.push(Op::Line { x1: x, y1: top, x2: x, y2: bottom, width: 0.5, color: GRID, style: LineStyle::Solid });
+    }
+    ops.push(Op::Line { x1: gutter, y1: top, x2: width, y2: top, width: 0.5, color: GRID, style: LineStyle::Solid });
+
+    // The appointments.
+    let least_minutes = (LEAST_BLOCK / per_minute.max(0.01)).ceil().clamp(1.0, 1440.0) as u16;
+    for (i, d) in days.iter().enumerate() {
+        let mut items: Vec<(u16, u16, &WeekItem)> = d
+            .items
+            .iter()
+            .take(MAX_DAY_ITEMS)
+            .filter_map(|item| {
+                let start = item.start.clamp(first_minute, last_minute);
+                let end = item.end.min(DAY_MINUTES).clamp(first_minute, last_minute);
+                // Out of the hours shown: the caller shows every hour that has one, so this is
+                // only an appointment of no length at the very end.
+                (start < last_minute).then_some((start, end.max(start), item))
+            })
+            .collect();
+        items.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        // A short appointment is drawn a line high, and overlaps what that line covers.
+        let spans: Vec<(u16, u16)> = items.iter().map(|(s, e, _)| (*s, (*e).max(s.saturating_add(least_minutes)))).collect();
+        let lanes = lanes(&spans);
+        for ((start, end, item), (lane, count)) in items.iter().zip(lanes) {
+            let lane_width = (col - 2.0) / count as f32;
+            let x = x_of(i) + 1.0 + lane_width * lane as f32;
+            let w = (lane_width - 1.0).max(0.5);
+            let y0 = grid_top + f32::from(start - first_minute) * per_minute;
+            let y1 = grid_top + f32::from(end - first_minute) * per_minute;
+            let h = (y1 - y0).max(LEAST_BLOCK).min(bottom - y0).max(1.0);
+            ops.push(Op::Rect { x, y: y0 + 0.5, w, h: (h - 1.0).max(0.5), color: tint(item.color, 0.28) });
+            ops.push(Op::Rect { x, y: y0 + 0.5, w: 2.0_f32.min(w), h: (h - 1.0).max(0.5), color: item.color });
+            ops.extend(block_text(ctx, item, x + 4.0, y0 + 1.0, w - 5.0, h - 2.0));
+        }
+        let more = d.items.len().saturating_sub(MAX_DAY_ITEMS);
+        if more > 0 {
+            let line = fitted(ctx, &format!("+{more}"), Style::Bold, SMALL, MUTED, col - 4.0);
+            ops.push(Op::Rect { x: x_of(i) + 1.0, y: bottom - 10.0, w: col - 2.0, h: 9.5, color: WHITE });
+            ops.extend(line.ops(x_of(i) + 3.0, bottom - 2.5));
+        }
+    }
+    Slab { height, ops, ..Slab::default() }
+}
+
+/// What an appointment's block says, from (`x`, `y`) in a box `width` × `height`: its title,
+/// then its times and its place, as many lines as the box holds; a block a line high says only
+/// its title.
+fn block_text(ctx: &mut Ctx, item: &WeekItem, x: f32, y: f32, width: f32, height: f32) -> Vec<Op> {
+    let mut ops = Vec::new();
+    if width < 6.0 {
+        return ops;
+    }
+    let line_height = TITLE * 1.3;
+    if height < 2.0 * line_height {
+        let line = fitted(ctx, &item.title, Style::Bold, TITLE, TEXT, width);
+        ops.extend(line.ops(x, y + (height.min(line_height) + TITLE * 0.7) / 2.0));
+        return ops;
+    }
+    let mut used = 0.0;
+    let mut lines: Vec<Slab> = Vec::new();
+    let title = one_line(&item.title);
+    lines.extend(paragraph(ctx, &[Span::plain(title)], &Para { style: Style::Bold, size: TITLE, width, color: TEXT, ..Para::default() }));
+    let time = one_line(&item.time);
+    if !time.is_empty() {
+        // Too narrow for both times: the start alone.
+        let whole = text_line(ctx.faces, &[Span::plain(time.as_str())], Style::Regular, SMALL, MUTED);
+        let time = match time.split_once('–') {
+            Some((start, _)) if whole.width > width => start.trim_end().to_string(),
+            _ => time,
+        };
+        let line = fitted(ctx, &time, Style::Regular, SMALL, MUTED, width);
+        lines.push(Slab { height: SMALL * 1.3, ops: line.ops(0.0, SMALL), ..Slab::default() });
+    }
+    let place = one_line(&item.place);
+    if !place.is_empty() {
+        lines.extend(paragraph(ctx, &[Span::plain(place)], &Para { style: Style::Regular, size: SMALL, width, color: MUTED, ..Para::default() }));
+    }
+    for line in lines {
+        if used + line.height > height {
+            break;
+        }
+        ops.extend(line.ops.into_iter().map(|op| op.moved(x, y + used)));
+        used += line.height;
+    }
+    ops
+}

@@ -16,6 +16,7 @@ mod font;
 mod layout;
 mod pdf;
 mod picture;
+mod week;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use std::sync::Arc;
 pub use font::{Face, Fonts, MAX_FACE_BYTES, MAX_FACES};
 pub use mailcraft_html::Block;
 pub use picture::MAX_PICTURE_BYTES;
+pub use week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_WEEK_DAYS, Week, WeekDay, WeekItem};
 
 /// The faces MailCraft bundles (`assets/fonts`, ATTRIBUTION.md): Inter, regular and semibold,
 /// and JetBrains Mono. The window draws its own text in the same bytes.
@@ -73,6 +75,9 @@ pub struct Doc {
     /// (`cid:…` as the body writes it, trimmed). Every spelling of one attachment's address
     /// holds the same bytes, which are decoded once.
     pub pictures: HashMap<String, Arc<Vec<u8>>>,
+    /// Weeks drawn as timetables after the body, each on a page of its own (the first under the
+    /// header, when there is room for it).
+    pub weeks: Vec<Week>,
 }
 
 /// How the pages look.

@@ -100,6 +100,7 @@ labels! {
     birthday "birthday" "Birthday",
     notes "notes" "Notes",
     no_category "noCategory" "No category",
+    week "week" "Week",
     web_pictures "webPictures" "Pictures from the web weren't printed.",
 }
 
@@ -216,11 +217,7 @@ impl Session {
                 };
                 let from = from.unwrap_or(view_from);
                 let to = to.unwrap_or(view_to);
-                let style = style.unwrap_or(if self.view.calendar == crate::CalView::Month {
-                    crate::print_views::CalendarStyle::Month
-                } else {
-                    crate::print_views::CalendarStyle::Agenda
-                });
+                let style = style.unwrap_or_else(|| crate::print_views::CalendarStyle::of_view(self.view.calendar));
                 Ok(vec![self.print_calendar(from, to, style, &request.labels)?])
             }
             What::Contacts => Ok(vec![self.print_contacts(&request.ids, &request.labels)?]),
@@ -465,7 +462,7 @@ fn print_doc(
             left_out.insert(src.trim().to_string());
         }
     }
-    (Doc { title: m.subject.clone(), fields, blocks, pictures: HashMap::new() }, wanted, left_out)
+    (Doc { title: m.subject.clone(), fields, blocks, pictures: HashMap::new(), weeks: Vec::new() }, wanted, left_out)
 }
 
 /// `doc` without the pictures from the web at the addresses `gone`, and with one line at its top

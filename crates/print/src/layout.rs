@@ -14,6 +14,8 @@ use crate::font::{FaceSet, Style};
 use crate::picture::Pictures;
 use crate::{Doc, MAX_PAGES, Options, Paper};
 
+pub(crate) mod timetable;
+
 /// Points to a CSS pixel.
 const PX: f32 = 0.75;
 /// The size of body text, in points.
@@ -190,6 +192,16 @@ pub(crate) fn pages_cut(docs: &[Doc], faces: &mut FaceSet, pictures: &mut Pictur
         let mut ctx = Ctx { faces, pictures, doc, page_height: bottom - top, budget: left * (bottom - top), cut: false };
         let mut slabs = header(&mut ctx, doc, width);
         lay_blocks(&mut ctx, &doc.blocks, width, 0, &mut slabs);
+        // Each week fills a page: the first the room left under what is above it, when that
+        // is most of a page, the others a page of their own.
+        let page_height = bottom - top;
+        let mut used = slabs.iter().map(|s| s.height).sum::<f32>() % page_height;
+        for week in doc.weeks.iter().take(MAX_PAGES) {
+            let left = page_height - used;
+            let room = if used > 0.0 && left >= page_height * 0.6 { left } else { page_height };
+            slabs.push(timetable::slab(&mut ctx, week, width, (room - 0.5).max(24.0)));
+            used = 0.0;
+        }
         deal(slabs, &mut pages, top, bottom);
         cut |= ctx.cut;
     }

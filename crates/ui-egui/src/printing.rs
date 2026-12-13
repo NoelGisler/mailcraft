@@ -152,6 +152,7 @@ pub fn labels() -> Labels {
         birthday: tl!("Birthday").into(),
         notes: tl!("Notes").into(),
         no_category: tl!("No category").into(),
+        week: tl!("Week").into(),
         web_pictures: tl!("Pictures from the web weren't printed.").into(),
     }
 }
@@ -240,12 +241,13 @@ pub struct PrintDialog {
     /// What it prints, as the command reads it (`what`, `ids`, the calendar's `from`, `to` and
     /// `style`), its messages named as the dialog took them.
     request: Request,
-    /// The calendar as month grids rather than day by day; `None` when it isn't the calendar.
-    month: Option<bool>,
+    /// The calendar's style: month grids, week timetables or day by day; `None` when it isn't
+    /// the calendar.
+    style: Option<CalendarStyle>,
     ids: Vec<Id>,
     /// The documents with their pictures, and the fonts, for each calendar style (one, when it
     /// isn't the calendar): read on a thread of their own.
-    reads: [Option<Read>; 2],
+    reads: [Option<Read>; STYLES],
     options: Options,
     /// The PDF's name.
     name: String,
@@ -259,7 +261,7 @@ pub struct PrintDialog {
     two_sided: bool,
     color: bool,
     /// The print on A4 and on Letter, in each calendar style, as far as it has been laid out.
-    laid: [Option<Layout>; 4],
+    laid: [Option<Layout>; 2 * STYLES],
     /// It sent the job on its way to the printer (the window keeps it), and stays to hear how it went.
     sent: bool,
     error: String,
@@ -311,19 +313,19 @@ impl PrintDialog {
             request.ids = app.session.print_ids(&request.ids).ok()?;
             shown_pictures(app, &mut request);
         }
-        let month = match request.what {
-            What::Calendar { style: Some(style), .. } => Some(style == CalendarStyle::Month),
-            What::Calendar { style: None, .. } => Some(app.session.view.calendar == mailcraft_engine::CalView::Month),
+        let style = match request.what {
+            What::Calendar { style: Some(style), .. } => Some(style),
+            What::Calendar { style: None, .. } => Some(CalendarStyle::of_view(app.session.view.calendar)),
             _ => None,
         };
         let ids = request.ids.clone();
         // What it prints is named, checked and its bodies read here; the pictures kept on disk
         // and the fonts are read on a thread of their own, and the dialog opens at once.
-        let prepared = app.session.print_prepare(&styled(&request, month)).ok()?;
+        let prepared = app.session.print_prepare(&styled(&request, style)).ok()?;
         let options = app.session.print_options(prepared.docs(), &request);
         let name = mailcraft_engine::cmd::file::print_name(&app.session, &request);
-        let mut reads: [Option<Read>; 2] = [None, None];
-        if let Some(slot) = reads.get_mut(usize::from(month.unwrap_or(false))) {
+        let mut reads: [Option<Read>; STYLES] = [None, None, None];
+        if let Some(slot) = reads.get_mut(style_slot(style)) {
             *slot = Some(Read::Busy(background("print-read", move || prepared.finish())));
         }
         let listing = app.services.print.as_ref().map(|h| {
@@ -334,7 +336,7 @@ impl PrintDialog {
         let letter = request.paper.unwrap_or_else(|| app.session.print_paper()) == Paper::LETTER;
         Some(PrintDialog {
             request,
-            month,
+            style,
             ids,
             reads,
             options,
@@ -348,7 +350,7 @@ impl PrintDialog {
             letter,
             two_sided: false,
             color: true,
-            laid: [None, None, None, None],
+            laid: [None, None, None, None, None, None],
             sent: false,
             error: String::new(),
         })
@@ -359,9 +361,14 @@ impl PrintDialog {
         &self.request
     }
 
-    /// The calendar style it shows: month grids (`Some(true)`), day by day, or none.
+    /// The calendar style it shows: month grids (`Some(true)`), another, or none.
     pub fn month(&self) -> Option<bool> {
-        self.month
+        self.style.map(|s| s == CalendarStyle::Month)
+    }
+
+    /// The calendar style it shows; none when it isn't the calendar.
+    pub fn style(&self) -> Option<CalendarStyle> {
+        self.style
     }
 
     /// The messages it prints, as it took them.
@@ -379,22 +386,21 @@ impl PrintDialog {
     pub fn busy(&self, app: &MailApp) -> bool {
         self.listing.is_some()
             || self.sending(app)
-            || matches!(self.reads.get(usize::from(self.month.unwrap_or(false))), Some(Some(Read::Busy(_))))
+            || matches!(self.reads.get(style_slot(self.style)), Some(Some(Read::Busy(_))))
             || matches!(self.laid.get(self.slot()), Some(Some(Layout::Busy(_))))
     }
 
     /// The slot of the paper and calendar style chosen.
     fn slot(&self) -> usize {
-        usize::from(self.letter) + 2 * usize::from(self.month.unwrap_or(false))
+        usize::from(self.letter) + 2 * style_slot(self.style)
     }
 
     /// The print for the paper and style chosen: read, laid out, started, or picked up when it
     /// is done.
     fn current(&mut self, app: &MailApp) -> Option<&Laid> {
-        let style = usize::from(self.month.unwrap_or(false));
-        let read = self.reads.get_mut(style)?;
+        let read = self.reads.get_mut(style_slot(self.style))?;
         if read.is_none() {
-            *read = Some(match app.session.print_prepare(&styled(&self.request, self.month)) {
+            *read = Some(match app.session.print_prepare(&styled(&self.request, self.style)) {
                 Ok(prepared) => Read::Busy(background("print-read", move || prepared.finish())),
                 Err(e) => Read::Done(Err(e.to_string())),
             });
@@ -519,12 +525,14 @@ impl PrintDialog {
                 });
                 ui.end_row();
             }
-            if let Some(month) = self.month.as_mut() {
+            if let Some(style) = self.style.as_mut() {
                 ui.label(tl!("Style"));
                 ui.horizontal(|ui| {
-                    let m = ui.radio_value(month, true, tl!("Month"));
+                    let m = ui.radio_value(style, CalendarStyle::Month, tl!("Month"));
                     app.hit.add("printMonth", 0, m.rect);
-                    let d = ui.radio_value(month, false, tl!("Day by day"));
+                    let w = ui.radio_value(style, CalendarStyle::Week, tl!("Week"));
+                    app.hit.add("printWeek", 0, w.rect);
+                    let d = ui.radio_value(style, CalendarStyle::Agenda, tl!("Day by day"));
                     app.hit.add("printDays", 0, d.rect);
                 });
                 ui.end_row();
@@ -652,11 +660,24 @@ impl PrintDialog {
     }
 }
 
-/// `request` with the calendar style the dialog shows (`month`), when it prints the calendar.
-fn styled(request: &Request, month: Option<bool>) -> Request {
+/// The calendar styles the dialog lays out, each read and laid out once.
+const STYLES: usize = 3;
+
+/// Where the reads and layouts of `style` are kept: day by day (and what isn't the calendar)
+/// first, then month grids, then week timetables.
+fn style_slot(style: Option<CalendarStyle>) -> usize {
+    match style {
+        None | Some(CalendarStyle::Agenda) => 0,
+        Some(CalendarStyle::Month) => 1,
+        Some(CalendarStyle::Week) => 2,
+    }
+}
+
+/// `request` with the calendar style the dialog shows, when it prints the calendar.
+fn styled(request: &Request, style: Option<CalendarStyle>) -> Request {
     let mut r = request.clone();
-    if let (What::Calendar { from, to, .. }, Some(month)) = (r.what, month) {
-        r.what = What::Calendar { from, to, style: Some(if month { CalendarStyle::Month } else { CalendarStyle::Agenda }) };
+    if let (What::Calendar { from, to, .. }, Some(style)) = (r.what, style) {
+        r.what = What::Calendar { from, to, style: Some(style) };
     }
     r
 }

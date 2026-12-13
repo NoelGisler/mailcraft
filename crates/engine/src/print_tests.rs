@@ -618,3 +618,62 @@ fn a_block_first_after_a_picture_is_left_out_is_not_beside_anything() {
     assert!(!blocks.is_empty() && blocks.iter().all(|b| !matches!(b.kind, mailcraft_html::BlockKind::Image { .. })));
     assert!(!blocks[0].beside);
 }
+
+#[test]
+fn the_calendar_prints_a_week_as_a_timetable() {
+    use crate::print_views::CalendarStyle;
+    let mut s = sample();
+    s.prefs.week_start = mailcraft_time::Weekday::Mon;
+    let docs = s.print_docs(&calendar("2026-10-12", "2026-10-18", CalendarStyle::Week)).unwrap();
+    let week = &docs[0].weeks;
+    assert_eq!(week.len(), 1, "one week, one timetable");
+    assert!(docs[0].blocks.is_empty());
+    let w = &week[0];
+    assert_eq!(w.days.len(), 7);
+    assert!(w.heading.contains("Week 42"), "{}", w.heading);
+    // The working hours at least, and every hour an appointment takes.
+    assert!(w.first_hour <= 8 && w.last_hour >= 17 && w.last_hour <= 24, "{}–{}", w.first_hour, w.last_hour);
+    assert_eq!(w.hour_labels.len(), usize::from(w.last_hour - w.first_hour));
+    for item in w.days.iter().flat_map(|d| &d.items) {
+        assert!(item.start < item.end && item.end <= mailcraft_print::DAY_MINUTES, "{item:?}");
+        assert!(u16::from(w.first_hour) * 60 <= item.start && item.end <= u16::from(w.last_hour) * 60, "{item:?}");
+    }
+    // The weekend is shaded, the working days are not.
+    assert!(w.days[5].shaded && w.days[6].shaded && !w.days[0].shaded);
+    let text = page_text(&s, &calendar("2026-10-12", "2026-10-18", CalendarStyle::Week));
+    for want in ["Week 42", "Mon, Oct 12", "Budget sync", "Room Oak", "8:00 AM", "Team stand-up"] {
+        assert!(text.contains(want), "{want:?} missing from:\n{text}");
+    }
+    let r = s.run("file.saveAsPdf", &json!({"what": "calendar", "from": "2026-10-12", "to": "2026-10-25", "style": "week"})).unwrap();
+    assert_eq!(r["pages"], 2, "a page for each week");
+    if let Some(dir) = std::env::var_os("MAILCRAFT_PRINT_DUMP") {
+        std::fs::write(std::path::Path::new(&dir).join("week.pdf"), pdf_of(&r)).unwrap();
+    }
+}
+
+#[test]
+fn a_week_prints_only_the_days_asked_for_and_says_what_lasts_all_day() {
+    use crate::print_views::CalendarStyle;
+    let mut s = sample();
+    s.run("calendar.new", &json!({"title": "Offsite", "start": "2026-10-13", "end": "2026-10-15", "allDay": true})).unwrap();
+    s.run("calendar.new", &json!({"title": "Late call", "start": "2026-10-14T21:00", "end": "2026-10-14T23:30"})).unwrap();
+    let docs = s.print_docs(&calendar("2026-10-12", "2026-10-16", CalendarStyle::Week)).unwrap();
+    let w = &docs[0].weeks[0];
+    assert_eq!(w.days.len(), 5, "a work week prints its five days");
+    assert!(w.days[1].all_day.iter().any(|i| i.title == "Offsite") && w.days[2].all_day.iter().any(|i| i.title == "Offsite"));
+    assert!(w.days[2].items.iter().any(|i| i.title == "Late call" && i.start == 21 * 60 && i.end == 23 * 60 + 30));
+    assert_eq!(w.last_hour, 24, "the hours reach the latest appointment");
+    assert!(s.run("file.saveAsPdf", &json!({"what": "calendar", "style": "fortnight"})).unwrap_err().to_string().contains("week"));
+}
+
+#[test]
+fn the_week_view_prints_timetables_by_default() {
+    let mut s = sample();
+    s.view.module = crate::Module::Calendar;
+    s.view.calendar = crate::CalView::Week;
+    let docs = s.print_docs(&Request { what: crate::print::What::Calendar { from: None, to: None, style: None }, ..Request::default() }).unwrap();
+    assert_eq!(docs[0].weeks.len(), 1);
+    s.view.calendar = crate::CalView::Day;
+    let docs = s.print_docs(&Request { what: crate::print::What::Calendar { from: None, to: None, style: None }, ..Request::default() }).unwrap();
+    assert!(docs[0].weeks.is_empty());
+}

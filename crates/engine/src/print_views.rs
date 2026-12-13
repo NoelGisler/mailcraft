@@ -8,7 +8,7 @@
 use mailcraft_html::{Block, BlockKind, Cell, Insets, Rgb, Row, Span, Table, VAlign};
 use mailcraft_i18n::date::{self, Day};
 use mailcraft_model::{Contact, Id, Importance, Task};
-use mailcraft_print::Doc;
+use mailcraft_print::{Doc, Week, WeekDay, WeekItem};
 use mailcraft_time::{Date, Weekday};
 
 use crate::print::Labels;
@@ -40,6 +40,21 @@ pub enum CalendarStyle {
     /// Each day with what happens on it, in order.
     #[default]
     Agenda,
+    /// A timetable for each week the days touch, a page each: the days side by side, the hours
+    /// down the page, each appointment a block as long as it lasts.
+    Week,
+}
+
+impl CalendarStyle {
+    /// The style a print of the calendar takes when none is named: a month in view prints as
+    /// month grids, a week or work week as timetables, a day day by day.
+    pub fn of_view(view: crate::CalView) -> CalendarStyle {
+        match view {
+            crate::CalView::Month => CalendarStyle::Month,
+            crate::CalView::Week | crate::CalView::WorkWeek => CalendarStyle::Week,
+            crate::CalView::Day => CalendarStyle::Agenda,
+        }
+    }
 }
 
 /// Whether `o` is on `day`: the day it starts, and each later day it lasts into (one that ends at
@@ -116,12 +131,14 @@ impl Session {
         // side are filled too, so what is read runs from the grid's first day to its last.
         let week_start = self.prefs.week_start;
         let (first_day, last_day) = match style {
-            CalendarStyle::Agenda => (from, to),
+            CalendarStyle::Agenda | CalendarStyle::Week => (from, to),
             CalendarStyle::Month => (from.start_of_month().start_of_week(week_start), to.end_of_month().start_of_week(week_start).add_days(6)),
         };
         let occurrences = crate::cmd::calendar::occurrences(self, first_day, last_day);
         let mut blocks = Vec::new();
+        let mut weeks = Vec::new();
         match style {
+            CalendarStyle::Week => weeks = self.print_weeks(from, to, &occurrences, labels),
             CalendarStyle::Agenda => {
                 let mut first = true;
                 let mut written = 0usize;
@@ -222,7 +239,95 @@ impl Session {
                 }
             }
         }
-        Ok(Doc { title: labels.calendar.clone(), fields: vec![(String::new(), range)], blocks, pictures: Default::default() })
+        Ok(Doc { title: labels.calendar.clone(), fields: vec![(String::new(), range)], blocks, pictures: Default::default(), weeks })
+    }
+
+    /// The weeks `from`–`to` touches as timetables: each week's days that are in the range, the
+    /// working hours and every hour an appointment of theirs takes, and their appointments.
+    fn print_weeks(&self, from: Date, to: Date, occurrences: &[mailcraft_model::Occurrence], labels: &Labels) -> Vec<Week> {
+        let lang = self.dated();
+        let hours = crate::cmd::calendar_settings::work_hours(self);
+        let mut weeks = Vec::new();
+        let start = from.start_of_week(self.prefs.week_start);
+        // Counted, not stepped to `to`: a step past the calendar's last day stays on it.
+        for w in 0..=start.days_until(to) / 7 {
+            let first = start.add_days(w * 7);
+            if start.days_until(first) != w * 7 {
+                break;
+            }
+            let mut days = Vec::new();
+            let mut shown: Vec<Date> = Vec::new();
+            for i in 0..7 {
+                let day = first.add_days(i);
+                // Out of the range, or past the calendar's last day.
+                if first.days_until(day) != i || day < from || day > to {
+                    continue;
+                }
+                shown.push(day);
+                days.push(self.print_week_day(day, occurrences, &hours.days));
+            }
+            let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
+            // The working hours, widened to every hour that has an appointment in it.
+            let mut lo = hours.start.clamp(0, 23 * 60);
+            let mut hi = hours.end.clamp(0, 24 * 60);
+            if hi <= lo {
+                (lo, hi) = (8 * 60, 18 * 60);
+            }
+            for item in days.iter().flat_map(|d| &d.items) {
+                lo = lo.min(i64::from(item.start));
+                hi = hi.max(i64::from(item.end));
+            }
+            let first_hour = (lo / 60).clamp(0, 23) as u8;
+            let last_hour = ((hi + 59) / 60).clamp(i64::from(first_hour) + 1, 24) as u8;
+            let hour_labels = (first_hour..last_hour).map(|h| date::time(&lang, h, 0, self.prefs.twelve_hour)).collect();
+            let dates = if a == b {
+                date::long(&lang, day_of(a))
+            } else {
+                format!("{} – {}", date::long_without_weekday(&lang, day_of(a)), date::long_without_weekday(&lang, day_of(b)))
+            };
+            let heading = format!("{dates}  ·  {} {}", labels.week, a.iso_week());
+            weeks.push(Week { heading, days, first_hour, last_hour, hour_labels });
+        }
+        weeks
+    }
+
+    /// `day` as a column of a week's timetable: what lasts all day (or a day and more) in its
+    /// band, the rest as blocks from when it starts to when it ends that day.
+    fn print_week_day(&self, day: Date, occurrences: &[mailcraft_model::Occurrence], work_days: &[Weekday]) -> WeekDay {
+        let lang = self.dated();
+        let minutes = |t: mailcraft_time::DateTime| u16::from(t.hour.min(23)) * 60 + u16::from(t.minute.min(59));
+        let mut column = WeekDay {
+            label: date::weekday_month_day(&lang, day_of(day)),
+            shaded: !work_days.is_empty() && !work_days.contains(&day.weekday()),
+            ..WeekDay::default()
+        };
+        for o in occurrences.iter().filter(|o| on_day(o, day)) {
+            if column.items.len() + column.all_day.len() >= MAX_AGENDA {
+                break;
+            }
+            let Some(e) = self.mailbox.event(o.event) else { continue };
+            let account = self.mailbox.event_account(e);
+            let color = e.categories.first().map_or_else(
+                || self.mailbox.calendar(e.calendar).map_or(mailcraft_model::Rgb(0x3a, 0x6e, 0xc8), |c| c.shown_color()),
+                |name| self.mailbox.category_color_of(account, name),
+            );
+            let length = o.start.date.days_until(o.end.date).saturating_mul(1440) + i64::from(minutes(o.end)) - i64::from(minutes(o.start));
+            let mut item = WeekItem {
+                title: capped(&e.title, MAX_FIELD),
+                place: capped(&e.location, MAX_FIELD),
+                color: Rgb(color.0, color.1, color.2),
+                ..WeekItem::default()
+            };
+            if e.all_day || length >= 1440 {
+                column.all_day.push(item);
+                continue;
+            }
+            item.start = if o.start.date == day { minutes(o.start) } else { 0 };
+            item.end = if o.end.date == day { minutes(o.end) } else { mailcraft_print::DAY_MINUTES };
+            item.time = format!("{} – {}", self.time_said(o.start), self.time_said(o.end));
+            column.items.push(item);
+        }
+        column
     }
 
     /// The contacts `ids`, or those the People list shows, as a document.
@@ -263,7 +368,7 @@ impl Session {
                 blocks.extend(contact_blocks(self, c, labels, n == 0));
             }
         }
-        Ok(Doc { title: labels.contacts.clone(), fields: Vec::new(), blocks, pictures: Default::default() })
+        Ok(Doc { title: labels.contacts.clone(), fields: Vec::new(), blocks, pictures: Default::default(), weeks: Vec::new() })
     }
 
     /// The tasks `ids`, or those the Tasks list shows, as a document.
@@ -339,7 +444,7 @@ impl Session {
         if more > 0 {
             blocks.push(para(vec![muted(format!("+{more}"))]));
         }
-        Ok(Doc { title: labels.tasks.clone(), fields: Vec::new(), blocks, pictures: Default::default() })
+        Ok(Doc { title: labels.tasks.clone(), fields: Vec::new(), blocks, pictures: Default::default(), weeks: Vec::new() })
     }
 }
 

@@ -27,6 +27,7 @@ fn doc(html: &str) -> Doc {
         ],
         blocks: mailcraft_html::parse(html),
         pictures: Default::default(),
+        weeks: Vec::new(),
     }
 }
 
@@ -667,4 +668,46 @@ fn pictures_are_capped_by_the_bytes_they_take_too() {
     }
     // 64 MB a document, about 0.5 MB each.
     assert!(kept > 0 && kept < 200, "{kept}");
+}
+
+#[test]
+fn overlapping_appointments_share_their_day_side_by_side() {
+    use crate::layout::timetable::lanes;
+    // 9–10 and 9:30–11 overlap; 10:30–12 overlaps the second only; 13–14 stands alone.
+    let got = lanes(&[(540, 600), (570, 660), (630, 720), (780, 840)]);
+    assert_eq!(got, vec![(0, 2), (1, 2), (0, 2), (0, 1)]);
+    assert!(lanes(&[]).is_empty());
+}
+
+#[test]
+fn a_week_fills_a_page_whatever_it_is_given() {
+    let item = |start: u16, end: u16| WeekItem {
+        start,
+        end,
+        time: "09:00 – 10:00".into(),
+        title: "Stand-up ".repeat(40),
+        place: "Room".into(),
+        ..WeekItem::default()
+    };
+    let day = WeekDay {
+        label: "Mon 12".into(),
+        all_day: (0..9).map(|_| item(0, 0)).collect(),
+        items: (0..200).map(|n| item(n * 7, n * 7 + 90)).chain([item(1500, 9000), item(800, 10)]).collect(),
+        ..WeekDay::default()
+    };
+    let hostile = Week { heading: "Week\n42".into(), days: vec![day; 12], first_hour: 30, last_hour: 0, hour_labels: vec!["x".repeat(5000)] };
+    let fine = Week {
+        heading: "October 12 – 18, 2026 · Week 42".into(),
+        days: (0..7).map(|n| WeekDay { label: format!("Day {n}"), items: vec![item(540, 600), item(570, 660)], ..WeekDay::default() }).collect(),
+        first_hour: 8,
+        last_hour: 18,
+        hour_labels: (8..18).map(|h| format!("{h:02}:00")).collect(),
+    };
+    let docs = vec![Doc { title: "Calendar".into(), weeks: vec![fine, hostile], ..Doc::default() }];
+    let (pdf, pages, _) = crate::pdf(&docs, &fonts(), &Options::default()).unwrap();
+    assert_eq!(pages, 2, "a page for each week");
+    dump("week.pdf", &pdf);
+    let text = page_text(&docs, &fonts(), &Options::default()).unwrap();
+    assert!(text[0].contains("Week 42") && text[0].contains("08:00") && text[0].contains("Day 6"), "{}", text[0]);
+    assert!(text[1].contains("+"), "a day past its cap says how many more");
 }
