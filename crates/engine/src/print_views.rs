@@ -239,7 +239,9 @@ impl Session {
                 }
             }
         }
-        Ok(Doc { title: labels.calendar.clone(), fields: vec![(String::new(), range)], blocks, pictures: Default::default(), weeks })
+        // Each week's timetable names its own days: the range over them would only say it again.
+        let fields = if weeks.is_empty() { vec![(String::new(), range)] } else { Vec::new() };
+        Ok(Doc { title: labels.calendar.clone(), fields, blocks, pictures: Default::default(), weeks })
     }
 
     /// The weeks `from`–`to` touches as timetables: each week's days that are in the range, the

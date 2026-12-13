@@ -59,6 +59,15 @@ pub(crate) enum Op {
         h: f32,
         color: Rgb,
     },
+    /// A filled rectangle with its corners rounded by `r`.
+    Round {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        color: Rgb,
+    },
     Line {
         x1: f32,
         y1: f32,
@@ -91,7 +100,7 @@ impl Op {
                 *x += dx;
                 *y += dy;
             }
-            Op::Rect { x, y, .. } | Op::Image { x, y, .. } | Op::Link { x, y, .. } => {
+            Op::Rect { x, y, .. } | Op::Round { x, y, .. } | Op::Image { x, y, .. } | Op::Link { x, y, .. } => {
                 *x += dx;
                 *y += dy;
             }

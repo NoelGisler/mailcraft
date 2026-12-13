@@ -625,12 +625,15 @@ fn the_calendar_prints_a_week_as_a_timetable() {
     let mut s = sample();
     s.prefs.week_start = mailcraft_time::Weekday::Mon;
     let docs = s.print_docs(&calendar("2026-10-12", "2026-10-18", CalendarStyle::Week)).unwrap();
+    assert_eq!(docs.len(), 1, "one week, one timetable");
     let week = &docs[0].weeks;
-    assert_eq!(week.len(), 1, "one week, one timetable");
+    assert_eq!(week.len(), 1);
     assert!(docs[0].blocks.is_empty());
     let w = &week[0];
     assert_eq!(w.days.len(), 7);
-    assert!(w.heading.contains("Week 42"), "{}", w.heading);
+    // Its days and number are said once, in the header at the top of its page.
+    assert!(w.heading.is_empty());
+    assert!(docs[0].fields.iter().any(|(_, v)| v.contains("Week 42")), "{:?}", docs[0].fields);
     // The working hours at least, and every hour an appointment takes.
     assert!(w.first_hour <= 8 && w.last_hour >= 17 && w.last_hour <= 24, "{}–{}", w.first_hour, w.last_hour);
     assert_eq!(w.hour_labels.len(), usize::from(w.last_hour - w.first_hour));
@@ -646,6 +649,8 @@ fn the_calendar_prints_a_week_as_a_timetable() {
     }
     let r = s.run("file.saveAsPdf", &json!({"what": "calendar", "from": "2026-10-12", "to": "2026-10-25", "style": "week"})).unwrap();
     assert_eq!(r["pages"], 2, "a page for each week");
+    let two = s.print_docs(&calendar("2026-10-12", "2026-10-25", CalendarStyle::Week)).unwrap();
+    assert!(two.len() == 2 && two[1].fields[0].1.contains("Week 43"), "each week under its own header");
     if let Some(dir) = std::env::var_os("MAILCRAFT_PRINT_DUMP") {
         std::fs::write(std::path::Path::new(&dir).join("week.pdf"), pdf_of(&r)).unwrap();
     }

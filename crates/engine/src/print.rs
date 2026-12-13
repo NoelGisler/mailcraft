@@ -202,23 +202,46 @@ impl Session {
         self.print_prepare(request)?.pictures().map_err(CmdError::Failed)
     }
 
+    /// The days a print of the calendar takes: `from` and `to` where they are given, else the
+    /// days in view. A month in view prints that month: its grid's days of the months either side
+    /// are shaded in it, not printed as months of their own. Chosen weeks print those weeks
+    /// (#2431), each month they touch with its days outside them shaded.
+    pub fn print_calendar_days(
+        &self,
+        from: Option<mailcraft_time::Date>,
+        to: Option<mailcraft_time::Date>,
+    ) -> (mailcraft_time::Date, mailcraft_time::Date) {
+        let (view_from, view_to) = if self.view.calendar == crate::CalView::Month && self.view.selected_weeks().is_none() {
+            (self.view.date.start_of_month(), self.view.date.end_of_month())
+        } else {
+            crate::cmd::view::calendar_range(self)
+        };
+        (from.unwrap_or(view_from), to.unwrap_or(view_to))
+    }
+
     /// The calendar, contacts or tasks `request` names, as documents.
     fn print_views(&self, request: &Request) -> Result<Vec<Doc>, CmdError> {
         match request.what {
             What::Messages => Ok(Vec::new()),
             What::Calendar { from, to, style } => {
-                // A month in view prints that month: its grid's days of the months either side are
-                // shaded in it, not printed as months of their own. Chosen weeks print those weeks
-                // (#2431), each month they touch with its days outside them shaded.
-                let (view_from, view_to) = if self.view.calendar == crate::CalView::Month && self.view.selected_weeks().is_none() {
-                    (self.view.date.start_of_month(), self.view.date.end_of_month())
-                } else {
-                    crate::cmd::view::calendar_range(self)
-                };
-                let from = from.unwrap_or(view_from);
-                let to = to.unwrap_or(view_to);
+                let (from, to) = self.print_calendar_days(from, to);
                 let style = style.unwrap_or_else(|| crate::print_views::CalendarStyle::of_view(self.view.calendar));
-                Ok(vec![self.print_calendar(from, to, style, &request.labels)?])
+                let doc = self.print_calendar(from, to, style, &request.labels)?;
+                if doc.weeks.is_empty() {
+                    return Ok(vec![doc]);
+                }
+                // A week's timetable is a document of its own, its days and number in the header
+                // at the top of its page.
+                Ok(doc
+                    .weeks
+                    .into_iter()
+                    .map(|week| Doc {
+                        title: doc.title.clone(),
+                        fields: vec![(String::new(), week.heading.clone())],
+                        weeks: vec![mailcraft_print::Week { heading: String::new(), ..week }],
+                        ..Doc::default()
+                    })
+                    .collect())
             }
             What::Contacts => Ok(vec![self.print_contacts(&request.ids, &request.labels)?]),
             What::Tasks => Ok(vec![self.print_tasks(&request.ids, &request.labels)?]),

@@ -383,3 +383,41 @@ fn the_report_of_a_cut_print_keeps_its_count_apart_from_the_range() {
     assert!(said.starts_with("Printing 2 pages on {printer}") && said.contains("Only the first 2000 pages"), "{said}");
     assert_eq!(printing_said(3, 3, false), "Printing 3 pages on {printer}");
 }
+
+#[test]
+fn the_days_typed_in_the_dialog_are_the_days_printed() {
+    use mailcraft_engine::print::{Request, What};
+    use mailcraft_engine::print_views::CalendarStyle;
+    let (mut h, jobs, _) = window(true);
+    h.state_mut().run("file.print", json!({"what": "calendar", "style": "week"})).unwrap();
+    settle(&mut h);
+    assert!(h.state().hit.rect_in(0, "printWeek", 0).is_some(), "Week is a style to pick");
+    let set = |h: &mut Window, from: &str, to: &str| {
+        if let Some(crate::dialogs::Dialog::Print(d)) = &mut h.state_mut().dialog {
+            d.set_span(from, to);
+        }
+    };
+    let error = |h: &Window| match &h.state().dialog {
+        Some(crate::dialogs::Dialog::Print(d)) => d.span_error.clone(),
+        _ => panic!("no dialog"),
+    };
+    // Days that can't be printed are said, and Print does nothing.
+    set(&mut h, "2026-10-30", "2026-10-12");
+    assert!(!error(&h).is_empty());
+    set(&mut h, "2026-10-12", "soon");
+    assert!(!error(&h).is_empty());
+    set(&mut h, "2026-10-12", "2026-10-25");
+    assert!(error(&h).is_empty());
+    settle(&mut h);
+    press(&mut h, "printGo");
+    settle(&mut h);
+    let jobs = jobs.lock().unwrap();
+    assert_eq!(jobs.len(), 1);
+    let day = |s: &str| mailcraft_time::Date::parse_iso(s);
+    let request = Request {
+        what: What::Calendar { from: day("2026-10-12"), to: day("2026-10-25"), style: Some(CalendarStyle::Week) },
+        labels: crate::printing::labels(),
+        ..Request::default()
+    };
+    assert_eq!(jobs[0].pdf, h.state().session.print_pdf(&request).unwrap().0, "the two weeks typed, not the week in view");
+}

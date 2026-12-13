@@ -4306,6 +4306,11 @@ msgstr ""
 msgid "Date received"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/printing.rs
+msgid "Dates"
+msgstr ""
+
 #. android, command label, interface, name, ribbon
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs
 msgid "Day"
@@ -12588,6 +12593,11 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/printing.rs
+msgid "Print at most {n} days at a time."
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/printing.rs
 msgid "Print in colour"
 msgstr ""
 
@@ -17438,6 +17448,11 @@ msgid "The key was removed from this computer."
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/printing.rs
+msgid "The last day is before the first."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/favorites_sync.rs
 msgid "The link is on the clipboard: send it to your organisation's administrator"
 msgstr ""
@@ -20991,6 +21006,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/reading/invitation.rs
 msgid "Write a Note with the Response…"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+msgid "Write both days as YYYY-MM-DD."
 msgstr ""
 
 #. interface

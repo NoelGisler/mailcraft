@@ -11,11 +11,22 @@ use super::{Ctx, MUTED, Op, Para, Slab, TEXT, TextLine, paragraph, text_line};
 use crate::font::Style;
 use crate::week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_WEEK_DAYS, Week, WeekItem};
 
-const HEAD: Rgb = Rgb(0xe9, 0xed, 0xf3);
-const SHADE: Rgb = Rgb(0xf4, 0xf4, 0xf4);
-const GRID: Rgb = Rgb(0xc8, 0xc8, 0xc8);
-const HALF: Rgb = Rgb(0xe2, 0xe2, 0xe2);
+/// A working day's name: a soft blue pill with dark blue text.
+const HEAD: Rgb = Rgb(0xe1, 0xea, 0xfa);
+const HEAD_TEXT: Rgb = Rgb(0x23, 0x45, 0x7a);
+/// A day off's name, and its column: warm instead of blue.
+const OFF_HEAD: Rgb = Rgb(0xf7, 0xea, 0xd9);
+const OFF_TEXT: Rgb = Rgb(0x7a, 0x52, 0x24);
+const SHADE: Rgb = Rgb(0xfd, 0xf8, 0xf1);
+/// Every other hour, faintly: the eye follows a row across the week.
+const BAND: Rgb = Rgb(0xf6, 0xf8, 0xfc);
+const OFF_BAND: Rgb = Rgb(0xfa, 0xf2, 0xe7);
+const GRID: Rgb = Rgb(0xd9, 0xdf, 0xe8);
+const HALF: Rgb = Rgb(0xe8, 0xec, 0xf2);
+const HOUR_TEXT: Rgb = Rgb(0x6f, 0x7d, 0x92);
 const WHITE: Rgb = Rgb(0xff, 0xff, 0xff);
+/// How round the corners are, in points.
+const ROUND: f32 = 4.0;
 /// Rows of the all-day band, at most; past them a day says how many more it has.
 const MAX_ALL_DAY_ROWS: usize = 4;
 /// The most characters of a label drawn: more never fits a column.
@@ -29,6 +40,12 @@ const LEAST_BLOCK: f32 = 10.0;
 /// `c` mixed with white, `keep` of it left: a block's fill, light enough to write on.
 fn tint(c: Rgb, keep: f32) -> Rgb {
     let mix = |v: u8| (255.0 - (255.0 - f32::from(v)) * keep).round().clamp(0.0, 255.0) as u8;
+    Rgb(mix(c.0), mix(c.1), mix(c.2))
+}
+
+/// `c` darkened, `keep` of it left: a block's text, in its own colour but dark enough to read.
+fn shade(c: Rgb, keep: f32) -> Rgb {
+    let mix = |v: u8| (f32::from(v) * keep).round().clamp(0.0, 255.0) as u8;
     Rgb(mix(c.0), mix(c.1), mix(c.2))
 }
 
@@ -129,16 +146,16 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
     let columns = days.len().max(1) as f32;
     let col = ((width - gutter) / columns).max(1.0);
     let x_of = |i: usize| gutter + col * i as f32;
-    let top = y;
 
     // The day names.
     let head = 18.0;
     for (i, d) in days.iter().enumerate() {
-        ops.push(Op::Rect { x: x_of(i), y, w: col, h: head, color: if d.shaded { SHADE } else { HEAD } });
-        let line = fitted(ctx, &d.label, Style::Bold, 8.5, TEXT, col - 6.0);
-        ops.extend(line.ops(x_of(i) + ((col - line.width) / 2.0).max(3.0), y + 12.0));
+        let (fill, ink) = if d.shaded { (OFF_HEAD, OFF_TEXT) } else { (HEAD, HEAD_TEXT) };
+        ops.push(Op::Round { x: x_of(i) + 1.5, y, w: (col - 3.0).max(0.5), h: head, r: ROUND + 1.0, color: fill });
+        let line = fitted(ctx, &d.label, Style::Bold, 8.5, ink, col - 8.0);
+        ops.extend(line.ops(x_of(i) + ((col - line.width) / 2.0).max(4.0), y + 12.2));
     }
-    y += head;
+    y += head + 3.0;
 
     // What lasts all day.
     let rows = days.iter().map(|d| d.all_day.len()).max().unwrap_or(0).min(MAX_ALL_DAY_ROWS);
@@ -152,10 +169,9 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
             let room = if d.all_day.len() > MAX_ALL_DAY_ROWS { MAX_ALL_DAY_ROWS - 1 } else { MAX_ALL_DAY_ROWS };
             for (r, item) in d.all_day.iter().take(room).enumerate() {
                 let at = y + 1.0 + row * r as f32;
-                ops.push(Op::Rect { x: x_of(i) + 1.0, y: at, w: (col - 2.0).max(0.5), h: row - 1.0, color: tint(item.color, 0.3) });
-                ops.push(Op::Rect { x: x_of(i) + 1.0, y: at, w: 2.0_f32.min(col), h: row - 1.0, color: item.color });
-                let line = fitted(ctx, &item.title, Style::Regular, SMALL, TEXT, col - 8.0);
-                ops.extend(line.ops(x_of(i) + 5.0, at + 7.6));
+                ops.push(Op::Round { x: x_of(i) + 1.5, y: at, w: (col - 3.0).max(0.5), h: row - 1.5, r: ROUND, color: tint(item.color, 0.45) });
+                let line = fitted(ctx, &item.title, Style::Bold, SMALL, shade(item.color, 0.45), col - 10.0);
+                ops.extend(line.ops(x_of(i) + 5.5, at + 7.4));
             }
             let more = d.all_day.len().saturating_sub(room);
             if more > 0 {
@@ -163,8 +179,7 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
                 ops.extend(line.ops(x_of(i) + 5.0, y + 1.0 + row * room as f32 + 7.6));
             }
         }
-        y += band;
-        ops.push(Op::Line { x1: gutter, y1: y, x2: width, y2: y, width: 0.75, color: GRID, style: LineStyle::Solid });
+        y += band + 2.0;
     }
 
     // The hours.
@@ -178,6 +193,10 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
         if d.shaded {
             ops.push(Op::Rect { x: x_of(i), y: grid_top, w: col, h: grid_height, color: SHADE });
         }
+        for h in (1..hours).step_by(2) {
+            let color = if d.shaded { OFF_BAND } else { BAND };
+            ops.push(Op::Rect { x: x_of(i), y: grid_top + per_hour * h as f32, w: col, h: per_hour, color });
+        }
     }
     for h in 0..=hours {
         let at = grid_top + per_hour * h as f32;
@@ -190,16 +209,15 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
             ops.push(Op::Line { x1: gutter, y1: half, x2: width, y2: half, width: 0.4, color: HALF, style: LineStyle::Dotted });
         }
         if let Some(label) = week.hour_labels.get(h) {
-            let line = text_line(ctx.faces, &[Span::plain(one_line(label))], Style::Regular, SMALL, MUTED);
+            let line = text_line(ctx.faces, &[Span::plain(one_line(label))], Style::Regular, SMALL, HOUR_TEXT);
             ops.extend(line.ops((gutter - 5.0 - line.width).max(0.0), at + SMALL + 1.5));
         }
     }
     let bottom = grid_top + grid_height;
     for i in 0..=days.len() {
         let x = x_of(i);
-        ops.push(Op::Line { x1: x, y1: top, x2: x, y2: bottom, width: 0.5, color: GRID, style: LineStyle::Solid });
+        ops.push(Op::Line { x1: x, y1: grid_top, x2: x, y2: bottom, width: 0.5, color: GRID, style: LineStyle::Solid });
     }
-    ops.push(Op::Line { x1: gutter, y1: top, x2: width, y2: top, width: 0.5, color: GRID, style: LineStyle::Solid });
 
     // The appointments.
     let least_minutes = (LEAST_BLOCK / per_minute.max(0.01)).ceil().clamp(1.0, 1440.0) as u16;
@@ -227,14 +245,18 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
             let y0 = grid_top + f32::from(start - first_minute) * per_minute;
             let y1 = grid_top + f32::from(end - first_minute) * per_minute;
             let h = (y1 - y0).max(LEAST_BLOCK).min(bottom - y0).max(1.0);
-            ops.push(Op::Rect { x, y: y0 + 0.5, w, h: (h - 1.0).max(0.5), color: tint(item.color, 0.28) });
-            ops.push(Op::Rect { x, y: y0 + 0.5, w: 2.0_f32.min(w), h: (h - 1.0).max(0.5), color: item.color });
-            ops.extend(block_text(ctx, item, x + 4.0, y0 + 1.0, w - 5.0, h - 2.0));
+            // A rounded block in a light tint of its colour, the colour itself as a strip down
+            // its left edge (the block drawn whole in it, the tint over all but the strip).
+            let (bx, bw, bh) = (x + 0.5, (w - 1.0).max(0.5), (h - 1.5).max(0.5));
+            let strip = 3.0_f32.min(bw / 2.0);
+            ops.push(Op::Round { x: bx, y: y0 + 0.75, w: bw, h: bh, r: ROUND, color: item.color });
+            ops.push(Op::Round { x: bx + strip, y: y0 + 0.75, w: bw - strip, h: bh, r: ROUND - 1.0, color: tint(item.color, 0.32) });
+            ops.extend(block_text(ctx, item, bx + strip + 3.0, y0 + 1.5, bw - strip - 4.5, bh - 1.5));
         }
         let more = d.items.len().saturating_sub(MAX_DAY_ITEMS);
         if more > 0 {
             let line = fitted(ctx, &format!("+{more}"), Style::Bold, SMALL, MUTED, col - 4.0);
-            ops.push(Op::Rect { x: x_of(i) + 1.0, y: bottom - 10.0, w: col - 2.0, h: 9.5, color: WHITE });
+            ops.push(Op::Round { x: x_of(i) + 1.0, y: bottom - 10.0, w: col - 2.0, h: 9.5, r: ROUND, color: WHITE });
             ops.extend(line.ops(x_of(i) + 3.0, bottom - 2.5));
         }
     }
@@ -251,28 +273,42 @@ fn block_text(ctx: &mut Ctx, item: &WeekItem, x: f32, y: f32, width: f32, height
     }
     let line_height = TITLE * 1.3;
     if height < 2.0 * line_height {
-        let line = fitted(ctx, &item.title, Style::Bold, TITLE, TEXT, width);
+        // A size smaller rather than cut short, when that makes it fit.
+        let title = one_line(&item.title);
+        let ink = shade(item.color, 0.42);
+        let whole = text_line(ctx.faces, &[Span::plain(title.as_str())], Style::Bold, TITLE, ink).width;
+        let size = if whole > width && whole * SMALL / TITLE <= width { SMALL } else { TITLE };
+        let line = fitted(ctx, &title, Style::Bold, size, ink, width);
         ops.extend(line.ops(x, y + (height.min(line_height) + TITLE * 0.7) / 2.0));
         return ops;
     }
     let mut used = 0.0;
     let mut lines: Vec<Slab> = Vec::new();
     let title = one_line(&item.title);
-    lines.extend(paragraph(ctx, &[Span::plain(title)], &Para { style: Style::Bold, size: TITLE, width, color: TEXT, ..Para::default() }));
+    lines.extend(paragraph(
+        ctx,
+        &[Span::plain(title)],
+        &Para { style: Style::Bold, size: TITLE, width, color: shade(item.color, 0.42), ..Para::default() },
+    ));
     let time = one_line(&item.time);
     if !time.is_empty() {
         // Too narrow for both times: the start alone.
-        let whole = text_line(ctx.faces, &[Span::plain(time.as_str())], Style::Regular, SMALL, MUTED);
+        let ink = shade(item.color, 0.6);
+        let whole = text_line(ctx.faces, &[Span::plain(time.as_str())], Style::Regular, SMALL, ink);
         let time = match time.split_once('–') {
             Some((start, _)) if whole.width > width => start.trim_end().to_string(),
             _ => time,
         };
-        let line = fitted(ctx, &time, Style::Regular, SMALL, MUTED, width);
+        let line = fitted(ctx, &time, Style::Regular, SMALL, ink, width);
         lines.push(Slab { height: SMALL * 1.3, ops: line.ops(0.0, SMALL), ..Slab::default() });
     }
     let place = one_line(&item.place);
     if !place.is_empty() {
-        lines.extend(paragraph(ctx, &[Span::plain(place)], &Para { style: Style::Regular, size: SMALL, width, color: MUTED, ..Para::default() }));
+        lines.extend(paragraph(
+            ctx,
+            &[Span::plain(place)],
+            &Para { style: Style::Regular, size: SMALL, width, color: shade(item.color, 0.6), ..Para::default() },
+        ));
     }
     for line in lines {
         if used + line.height > height {

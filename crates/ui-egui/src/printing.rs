@@ -12,8 +12,10 @@ use std::sync::{Arc, Mutex};
 use egui::{RichText, Ui, vec2};
 use mailcraft_engine::print::{Labels, Request, What};
 use mailcraft_engine::print_views::CalendarStyle;
+use mailcraft_i18n::fmt;
 use mailcraft_model::Id;
 use mailcraft_print::{Doc, Fonts, Options, Paper};
+use mailcraft_time::Date;
 use serde_json::Value;
 
 use crate::MailApp;
@@ -244,6 +246,13 @@ pub struct PrintDialog {
     /// The calendar's style: month grids, week timetables or day by day; `None` when it isn't
     /// the calendar.
     style: Option<CalendarStyle>,
+    /// The calendar's first and last day as typed in the dialog; `None` when it isn't the
+    /// calendar. What is printed is what the request holds: these, once they are good days.
+    span: Option<(String, String)>,
+    /// Why the days typed can't be printed; empty when they can.
+    pub(crate) span_error: String,
+    /// The first date field takes the keyboard (never: the dialog opens on its Print button).
+    focus: bool,
     ids: Vec<Id>,
     /// The documents with their pictures, and the fonts, for each calendar style (one, when it
     /// isn't the calendar): read on a thread of their own.
@@ -313,6 +322,14 @@ impl PrintDialog {
             request.ids = app.session.print_ids(&request.ids).ok()?;
             shown_pictures(app, &mut request);
         }
+        // The calendar's days are fixed when the dialog opens: the dialog shows them, and a
+        // change of the view meanwhile prints nothing else.
+        let mut span = None;
+        if let What::Calendar { from, to, style } = request.what {
+            let (from, to) = app.session.print_calendar_days(from, to);
+            request.what = What::Calendar { from: Some(from), to: Some(to), style };
+            span = Some((from.iso(), to.iso()));
+        }
         let style = match request.what {
             What::Calendar { style: Some(style), .. } => Some(style),
             What::Calendar { style: None, .. } => Some(CalendarStyle::of_view(app.session.view.calendar)),
@@ -337,6 +354,9 @@ impl PrintDialog {
         Some(PrintDialog {
             request,
             style,
+            span,
+            span_error: String::new(),
+            focus: false,
             ids,
             reads,
             options,
@@ -388,6 +408,46 @@ impl PrintDialog {
             || self.sending(app)
             || matches!(self.reads.get(style_slot(self.style)), Some(Some(Read::Busy(_))))
             || matches!(self.laid.get(self.slot()), Some(Some(Layout::Busy(_))))
+    }
+
+    /// The calendar's days as typed, taken into what it prints when they are good days: the
+    /// pages are then read and laid out again. Days that aren't are said, and nothing printed.
+    fn take_span(&mut self) {
+        let Some((from, to)) = &self.span else { return };
+        let (Some(from), Some(to)) = (Date::parse_iso(from.trim()), Date::parse_iso(to.trim())) else {
+            self.span_error = tl!("Write both days as YYYY-MM-DD.").to_string();
+            return;
+        };
+        if to < from {
+            self.span_error = tl!("The last day is before the first.").to_string();
+            return;
+        }
+        if from.days_until(to) >= mailcraft_engine::print_views::MAX_DAYS {
+            self.span_error = fmt(tl!("Print at most {n} days at a time."), &[("n", &mailcraft_engine::print_views::MAX_DAYS.to_string())]);
+            return;
+        }
+        self.span_error.clear();
+        if let What::Calendar { style, .. } = self.request.what {
+            let what = What::Calendar { from: Some(from), to: Some(to), style };
+            if what != self.request.what {
+                self.request.what = what;
+                self.reads = Default::default();
+                self.laid = Default::default();
+            }
+        }
+    }
+
+    /// The calendar's days as the dialog shows them; `None` when it isn't the calendar.
+    pub fn span(&self) -> Option<(&str, &str)> {
+        self.span.as_ref().map(|(a, b)| (a.as_str(), b.as_str()))
+    }
+
+    /// Type the calendar's days, as the date fields do.
+    pub fn set_span(&mut self, from: &str, to: &str) {
+        if self.span.is_some() {
+            self.span = Some((from.to_string(), to.to_string()));
+            self.take_span();
+        }
     }
 
     /// The slot of the paper and calendar style chosen.
@@ -537,6 +597,21 @@ impl PrintDialog {
                 });
                 ui.end_row();
             }
+            let mut span_changed = false;
+            if let Some((from, to)) = self.span.as_mut() {
+                ui.label(tl!("Dates"));
+                let focus = &mut self.focus;
+                ui.horizontal(|ui| {
+                    let mut pass = crate::forms::kit::Pass::new(ui, &app.session, focus);
+                    span_changed |= pass.date(ui, "printFrom", from, true);
+                    ui.label("–");
+                    span_changed |= pass.date(ui, "printTo", to, true);
+                });
+                ui.end_row();
+            }
+            if span_changed {
+                self.take_span();
+            }
             ui.label(tl!("Paper"));
             ui.horizontal(|ui| {
                 let a4 = ui.radio_value(&mut self.letter, false, "A4");
@@ -590,7 +665,10 @@ impl PrintDialog {
         if !self.error.is_empty() {
             ui.label(RichText::new(self.error.as_str()).color(t.red));
         }
-        let range_ok = self.all_pages || valid_range(&self.range);
+        if !self.span_error.is_empty() {
+            ui.label(RichText::new(self.span_error.as_str()).color(t.red));
+        }
+        let range_ok = (self.all_pages || valid_range(&self.range)) && self.span_error.is_empty();
         // (Nor while a job an earlier Print dialog sent is still on its way.)
         let ready = matches!(laid, Some(Ok(_))) && app.print_job.is_none() && self.listing.is_none();
         ui.add_space(4.0);
