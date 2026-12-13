@@ -100,6 +100,7 @@ labels! {
     birthday "birthday" "Birthday",
     notes "notes" "Notes",
     no_category "noCategory" "No category",
+    week "week" "Week",
     web_pictures "webPictures" "Pictures from the web weren't printed.",
 }
 
@@ -145,6 +146,9 @@ pub struct Request {
     /// fetched to print (`docs/mail-privacy-rules.md`).
     pub web_pictures: HashMap<String, Arc<Vec<u8>>>,
     pub pictures_shown: Vec<Id>,
+    /// The hours a week's timetable shows, from the start of the first to the start of the
+    /// second (0–24); `None` for Auto: 08:00 to 18:00, earlier or later where an appointment is.
+    pub hours: Option<(u8, u8)>,
 }
 
 impl Session {
@@ -201,27 +205,47 @@ impl Session {
         self.print_prepare(request)?.pictures().map_err(CmdError::Failed)
     }
 
+    /// The days a print of the calendar takes: `from` and `to` where they are given, else the
+    /// days in view. A month in view prints that month: its grid's days of the months either side
+    /// are shaded in it, not printed as months of their own. Chosen weeks print those weeks
+    /// (#2431), each month they touch with its days outside them shaded.
+    pub fn print_calendar_days(
+        &self,
+        from: Option<mailcraft_time::Date>,
+        to: Option<mailcraft_time::Date>,
+    ) -> (mailcraft_time::Date, mailcraft_time::Date) {
+        let (view_from, view_to) = if self.view.calendar == crate::CalView::Month && self.view.selected_weeks().is_none() {
+            (self.view.date.start_of_month(), self.view.date.end_of_month())
+        } else {
+            crate::cmd::view::calendar_range(self)
+        };
+        (from.unwrap_or(view_from), to.unwrap_or(view_to))
+    }
+
     /// The calendar, contacts or tasks `request` names, as documents.
     fn print_views(&self, request: &Request) -> Result<Vec<Doc>, CmdError> {
         match request.what {
             What::Messages => Ok(Vec::new()),
             What::Calendar { from, to, style } => {
-                // A month in view prints that month: its grid's days of the months either side are
-                // shaded in it, not printed as months of their own. Chosen weeks print those weeks
-                // (#2431), each month they touch with its days outside them shaded.
-                let (view_from, view_to) = if self.view.calendar == crate::CalView::Month && self.view.selected_weeks().is_none() {
-                    (self.view.date.start_of_month(), self.view.date.end_of_month())
-                } else {
-                    crate::cmd::view::calendar_range(self)
-                };
-                let from = from.unwrap_or(view_from);
-                let to = to.unwrap_or(view_to);
-                let style = style.unwrap_or(if self.view.calendar == crate::CalView::Month {
-                    crate::print_views::CalendarStyle::Month
-                } else {
-                    crate::print_views::CalendarStyle::Agenda
-                });
-                Ok(vec![self.print_calendar(from, to, style, &request.labels)?])
+                let (from, to) = self.print_calendar_days(from, to);
+                let style = style.unwrap_or_else(|| crate::print_views::CalendarStyle::of_view(self.view.calendar));
+                let doc = self.print_calendar_in(from, to, style, request.hours, &request.labels)?;
+                if doc.weeks.is_empty() {
+                    return Ok(vec![doc]);
+                }
+                // A week's timetable is a document of its own, its days and number in the header
+                // at the top of its page.
+                Ok(doc
+                    .weeks
+                    .into_iter()
+                    .map(|week| Doc {
+                        // Its days and number are the heading: that it is a calendar goes
+                        // without saying.
+                        title: week.heading.clone(),
+                        weeks: vec![mailcraft_print::Week { heading: String::new(), ..week }],
+                        ..Doc::default()
+                    })
+                    .collect())
             }
             What::Contacts => Ok(vec![self.print_contacts(&request.ids, &request.labels)?]),
             What::Tasks => Ok(vec![self.print_tasks(&request.ids, &request.labels)?]),
@@ -300,7 +324,12 @@ impl Session {
 
     /// The options a print of `docs` is laid out with.
     pub fn print_options(&self, docs: &[Doc], request: &Request) -> Options {
-        let title = docs.first().map(|d| d.title.clone()).unwrap_or_default();
+        // The calendar's document is called the calendar: a week's heading names only its first
+        // page, and the days can still change in the Print dialog.
+        let title = match request.what {
+            What::Calendar { .. } => request.labels.calendar.clone(),
+            _ => docs.first().map(|d| d.title.clone()).unwrap_or_default(),
+        };
         Options { paper: request.paper.unwrap_or_else(|| self.print_paper()), title, page_label: request.labels.page.clone() }
     }
 
@@ -465,7 +494,7 @@ fn print_doc(
             left_out.insert(src.trim().to_string());
         }
     }
-    (Doc { title: m.subject.clone(), fields, blocks, pictures: HashMap::new() }, wanted, left_out)
+    (Doc { title: m.subject.clone(), fields, blocks, pictures: HashMap::new(), weeks: Vec::new() }, wanted, left_out)
 }
 
 /// `doc` without the pictures from the web at the addresses `gone`, and with one line at its top
