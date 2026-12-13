@@ -9,7 +9,7 @@ use mailcraft_html::{LineStyle, Rgb, Span};
 
 use super::{Ctx, MUTED, Op, Para, Slab, TEXT, TextLine, paragraph, text_line};
 use crate::font::Style;
-use crate::week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_WEEK_DAYS, Week, WeekItem};
+use crate::week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_LEGEND, MAX_WEEK_DAYS, Week, WeekItem};
 
 /// A working day's name: a soft blue pill with dark blue text.
 const HEAD: Rgb = Rgb(0xe1, 0xea, 0xfa);
@@ -169,9 +169,9 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
             let room = if d.all_day.len() > MAX_ALL_DAY_ROWS { MAX_ALL_DAY_ROWS - 1 } else { MAX_ALL_DAY_ROWS };
             for (r, item) in d.all_day.iter().take(room).enumerate() {
                 let at = y + 1.0 + row * r as f32;
-                ops.push(Op::Round { x: x_of(i) + 1.5, y: at, w: (col - 3.0).max(0.5), h: row - 1.5, r: ROUND, color: tint(item.color, 0.45) });
+                ops.push(Op::Round { x: x_of(i) + 0.25, y: at, w: (col - 1.75).max(0.5), h: row - 1.5, r: ROUND, color: tint(item.color, 0.45) });
                 let line = fitted(ctx, &item.title, Style::Bold, SMALL, shade(item.color, 0.45), col - 10.0);
-                ops.extend(line.ops(x_of(i) + 5.5, at + 7.4));
+                ops.extend(line.ops(x_of(i) + 4.5, at + 7.4));
             }
             let more = d.all_day.len().saturating_sub(room);
             if more > 0 {
@@ -182,9 +182,13 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
         y += band + 2.0;
     }
 
+    // The legend's rows, under the hours: laid out first, to know how much room they take.
+    let legend = legend(ctx, week, gutter, width);
+    let legend_height = legend.last().map_or(0.0, |(row, _, _)| (*row as f32 + 1.0) * LEGEND_ROW + 6.0);
+
     // The hours.
     let grid_top = y;
-    let grid_height = (height - y).max(24.0);
+    let grid_height = (height - y - legend_height).max(24.0);
     let per_hour = grid_height / hours as f32;
     let per_minute = per_hour / 60.0;
     let first_minute = u16::from(first) * 60;
@@ -239,15 +243,16 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
         let spans: Vec<(u16, u16)> = items.iter().map(|(s, e, _)| (*s, (*e).max(s.saturating_add(least_minutes)))).collect();
         let lanes = lanes(&spans);
         for ((start, end, item), (lane, count)) in items.iter().zip(lanes) {
-            let lane_width = (col - 2.0) / count as f32;
-            let x = x_of(i) + 1.0 + lane_width * lane as f32;
+            // Flush with the day's left line, a little room kept on the right.
+            let lane_width = (col - 1.0) / count as f32;
+            let x = x_of(i) + 0.25 + lane_width * lane as f32;
             let w = (lane_width - 1.0).max(0.5);
             let y0 = grid_top + f32::from(start - first_minute) * per_minute;
             let y1 = grid_top + f32::from(end - first_minute) * per_minute;
             let h = (y1 - y0).max(LEAST_BLOCK).min(bottom - y0).max(1.0);
             // A rounded block in a light tint of its colour, the colour itself as a strip down
             // its left edge (the block drawn whole in it, the tint over all but the strip).
-            let (bx, bw, bh) = (x + 0.5, (w - 1.0).max(0.5), (h - 1.5).max(0.5));
+            let (bx, bw, bh) = (x, (w - 0.5).max(0.5), (h - 1.5).max(0.5));
             let strip = 3.0_f32.min(bw / 2.0);
             ops.push(Op::Round { x: bx, y: y0 + 0.75, w: bw, h: bh, r: ROUND, color: item.color });
             ops.push(Op::Round { x: bx + strip, y: y0 + 0.75, w: bw - strip, h: bh, r: ROUND - 1.0, color: tint(item.color, 0.32) });
@@ -260,7 +265,41 @@ pub(super) fn slab(ctx: &mut Ctx, week: &Week, width: f32, height: f32) -> Slab 
             ops.extend(line.ops(x_of(i) + 3.0, bottom - 2.5));
         }
     }
+    let legend_top = grid_top + grid_height + 6.0;
+    for (row, x, entry) in legend {
+        let at = legend_top + row as f32 * LEGEND_ROW;
+        ops.push(Op::Round { x, y: at + 1.5, w: 9.0, h: 9.0, r: 2.5, color: entry.color });
+        ops.extend(entry.line.ops(x + 12.0, at + 8.8));
+    }
     Slab { height, ops, ..Slab::default() }
+}
+
+/// A row of the legend, in points.
+const LEGEND_ROW: f32 = 13.0;
+
+/// An entry of the legend: its swatch's colour and its name.
+struct Entry {
+    color: Rgb,
+    line: TextLine,
+}
+
+/// The legend's entries, each with its row and where it starts, filling rows from `left` to
+/// `right` as words fill lines.
+fn legend(ctx: &mut Ctx, week: &Week, left: f32, right: f32) -> Vec<(usize, f32, Entry)> {
+    let mut out = Vec::new();
+    let (mut row, mut x) = (0usize, left);
+    for (name, color) in week.legend.iter().take(MAX_LEGEND) {
+        let line = fitted(ctx, name, Style::Regular, SMALL + 0.5, HOUR_TEXT, ((right - left) / 2.0).max(20.0));
+        let w = 12.0 + line.width;
+        if x > left && x + w > right {
+            row += 1;
+            x = left;
+        }
+        let next = x + w + 14.0;
+        out.push((row, x, Entry { color: *color, line }));
+        x = next;
+    }
+    out
 }
 
 /// What an appointment's block says, from (`x`, `y`) in a box `width` × `height`: its title,

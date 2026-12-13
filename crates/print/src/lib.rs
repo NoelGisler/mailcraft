@@ -24,7 +24,7 @@ use std::sync::Arc;
 pub use font::{Face, Fonts, MAX_FACE_BYTES, MAX_FACES};
 pub use mailcraft_html::Block;
 pub use picture::MAX_PICTURE_BYTES;
-pub use week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_WEEK_DAYS, Week, WeekDay, WeekItem};
+pub use week::{DAY_MINUTES, MAX_DAY_ITEMS, MAX_LEGEND, MAX_WEEK_DAYS, Week, WeekDay, WeekItem};
 
 /// The faces MailCraft bundles (`assets/fonts`, ATTRIBUTION.md): Inter, regular and semibold,
 /// and JetBrains Mono. The window draws its own text in the same bytes.

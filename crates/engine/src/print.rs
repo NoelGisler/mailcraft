@@ -236,8 +236,9 @@ impl Session {
                     .weeks
                     .into_iter()
                     .map(|week| Doc {
-                        title: doc.title.clone(),
-                        fields: vec![(String::new(), week.heading.clone())],
+                        // Its days and number are the heading: that it is a calendar goes
+                        // without saying.
+                        title: week.heading.clone(),
                         weeks: vec![mailcraft_print::Week { heading: String::new(), ..week }],
                         ..Doc::default()
                     })

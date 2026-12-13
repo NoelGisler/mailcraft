@@ -27,7 +27,13 @@ pub struct Week {
     /// What each hour from `first_hour` on is called (`08:00`, `8 AM`); an hour without one
     /// is left unnamed.
     pub hour_labels: Vec<String>,
+    /// What the colours mean, under the hours: each colour with its calendar's or category's
+    /// name, in the order given (at most [`MAX_LEGEND`] are drawn).
+    pub legend: Vec<(String, Rgb)>,
 }
+
+/// The most entries of a week's legend drawn.
+pub const MAX_LEGEND: usize = 24;
 
 /// A day of a week: a column.
 #[derive(Clone, Debug, Default, PartialEq)]

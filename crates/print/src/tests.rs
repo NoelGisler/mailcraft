@@ -695,19 +695,27 @@ fn a_week_fills_a_page_whatever_it_is_given() {
         items: (0..200).map(|n| item(n * 7, n * 7 + 90)).chain([item(1500, 9000), item(800, 10)]).collect(),
         ..WeekDay::default()
     };
-    let hostile = Week { heading: "Week\n42".into(), days: vec![day; 12], first_hour: 30, last_hour: 0, hour_labels: vec!["x".repeat(5000)] };
+    let hostile = Week {
+        heading: "Week\n42".into(),
+        days: vec![day; 12],
+        first_hour: 30,
+        last_hour: 0,
+        hour_labels: vec!["x".repeat(5000)],
+        legend: vec![("y".repeat(900), mailcraft_html::Rgb(1, 2, 3)); 300],
+    };
     let fine = Week {
         heading: "October 12 – 18, 2026 · Week 42".into(),
         days: (0..7).map(|n| WeekDay { label: format!("Day {n}"), items: vec![item(540, 600), item(570, 660)], ..WeekDay::default() }).collect(),
         first_hour: 8,
         last_hour: 18,
         hour_labels: (8..18).map(|h| format!("{h:02}:00")).collect(),
+        legend: vec![("Work".into(), mailcraft_html::Rgb(0x3a, 0x6e, 0xc8)), ("Family".into(), mailcraft_html::Rgb(0xd0, 0x5a, 0x3c))],
     };
     let docs = vec![Doc { title: "Calendar".into(), weeks: vec![fine, hostile], ..Doc::default() }];
     let (pdf, pages, _) = crate::pdf(&docs, &fonts(), &Options::default()).unwrap();
     assert_eq!(pages, 2, "a page for each week");
     dump("week.pdf", &pdf);
     let text = page_text(&docs, &fonts(), &Options::default()).unwrap();
-    assert!(text[0].contains("Week 42") && text[0].contains("08:00") && text[0].contains("Day 6"), "{}", text[0]);
+    assert!(text[0].contains("Week 42") && text[0].contains("08:00") && text[0].contains("Day 6") && text[0].contains("Family"), "{}", text[0]);
     assert!(text[1].contains("+"), "a day past its cap says how many more");
 }

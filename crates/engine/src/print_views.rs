@@ -258,6 +258,7 @@ impl Session {
                 break;
             }
             let mut days = Vec::new();
+            let mut legend = Vec::new();
             let mut shown: Vec<Date> = Vec::new();
             for i in 0..7 {
                 let day = first.add_days(i);
@@ -266,7 +267,7 @@ impl Session {
                     continue;
                 }
                 shown.push(day);
-                days.push(self.print_week_day(day, occurrences, &hours.days));
+                days.push(self.print_week_day(day, occurrences, &hours.days, &mut legend));
             }
             let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
             // The working hours, widened to every hour that has an appointment in it.
@@ -288,14 +289,21 @@ impl Session {
                 format!("{} – {}", date::long_without_weekday(&lang, day_of(a)), date::long_without_weekday(&lang, day_of(b)))
             };
             let heading = format!("{dates}  ·  {} {}", labels.week, a.iso_week());
-            weeks.push(Week { heading, days, first_hour, last_hour, hour_labels });
+            weeks.push(Week { heading, days, first_hour, last_hour, hour_labels, legend });
         }
         weeks
     }
 
     /// `day` as a column of a week's timetable: what lasts all day (or a day and more) in its
     /// band, the rest as blocks from when it starts to when it ends that day.
-    fn print_week_day(&self, day: Date, occurrences: &[mailcraft_model::Occurrence], work_days: &[Weekday]) -> WeekDay {
+    /// Each colour it uses goes into `legend` once, with the name of its calendar or category.
+    fn print_week_day(
+        &self,
+        day: Date,
+        occurrences: &[mailcraft_model::Occurrence],
+        work_days: &[Weekday],
+        legend: &mut Vec<(String, Rgb)>,
+    ) -> WeekDay {
         let lang = self.dated();
         let minutes = |t: mailcraft_time::DateTime| u16::from(t.hour.min(23)) * 60 + u16::from(t.minute.min(59));
         let mut column = WeekDay {
@@ -309,10 +317,17 @@ impl Session {
             }
             let Some(e) = self.mailbox.event(o.event) else { continue };
             let account = self.mailbox.event_account(e);
-            let color = e.categories.first().map_or_else(
-                || self.mailbox.calendar(e.calendar).map_or(mailcraft_model::Rgb(0x3a, 0x6e, 0xc8), |c| c.shown_color()),
-                |name| self.mailbox.category_color_of(account, name),
-            );
+            let (color, name) = match e.categories.first() {
+                Some(name) => (self.mailbox.category_color_of(account, name), capped(name, MAX_FIELD)),
+                None => self
+                    .mailbox
+                    .calendar(e.calendar)
+                    .map_or((mailcraft_model::Rgb(0x3a, 0x6e, 0xc8), String::new()), |c| (c.shown_color(), capped(&c.name, MAX_FIELD))),
+            };
+            let shown = Rgb(color.0, color.1, color.2);
+            if !name.is_empty() && legend.len() < mailcraft_print::MAX_LEGEND && !legend.iter().any(|(n, c)| *c == shown && *n == name) {
+                legend.push((name, shown));
+            }
             let length = o.start.date.days_until(o.end.date).saturating_mul(1440) + i64::from(minutes(o.end)) - i64::from(minutes(o.start));
             let mut item = WeekItem {
                 title: capped(&e.title, MAX_FIELD),
